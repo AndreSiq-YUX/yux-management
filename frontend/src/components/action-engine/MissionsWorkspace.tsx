@@ -113,7 +113,7 @@ export function MissionsWorkspace({ organizationId, contractId, canWrite, missio
               ))}
             </div>
             {actionError ? <div role="alert" className="mt-4 rounded-lg border border-yx-crit-line bg-yx-crit-soft p-3 text-sm text-yx-crit">{actionError} O texto foi preservado para você tentar novamente.</div> : null}
-            <div className="mt-4"><MissionConversationComposer disabled={creatingConversation} onSend={startConversation} placeholder="Ex.: Quero captar mais empresas de Londrina para nossos serviços…" /></div>
+            <div className="mt-4"><MissionConversationComposer key={organizationId} organizationId={organizationId} disabled={creatingConversation} onSend={startConversation} placeholder="Ex.: Quero captar mais empresas de Londrina para nossos serviços…" /></div>
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>

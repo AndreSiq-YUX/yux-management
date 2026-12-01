@@ -94,11 +94,17 @@ export async function apiRequestText(path: string): Promise<string> {
   return response.text()
 }
 
-export async function apiBinaryRequest<T>(path: string, body: Blob, headers?: HeadersInit): Promise<T> {
+export async function apiBinaryRequest<T>(
+  path: string,
+  body: Blob,
+  headers?: HeadersInit,
+  options: Pick<RequestInit, 'method' | 'signal'> = {},
+): Promise<T> {
   const requestHeaders = new Headers(headers)
-  requestHeaders.set('Content-Type', 'application/octet-stream')
+  if (!requestHeaders.get('Content-Type')?.trim()) requestHeaders.set('Content-Type', 'application/octet-stream')
   const response = await fetch(buildApiUrl(path), {
     method: 'PUT',
+    ...options,
     headers: requestHeaders,
     body,
     credentials: 'include',

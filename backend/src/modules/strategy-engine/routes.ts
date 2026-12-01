@@ -17,6 +17,7 @@ import {
 import { createBullMqJobId } from "../../jobs/queue.js";
 import { reviewStrategyProposal } from "./curation.js";
 import { registerAgentPromptRoutes } from "./agent-prompts.js";
+import { registerVoiceTranscriptionRoutes } from "../voice-transcription/routes.js";
 
 const packParams = z.object({ packId: z.string().uuid() });
 const releaseParams = z.object({ releaseId: z.string().uuid() });
@@ -112,6 +113,11 @@ async function getAuthenticatedUser(
 }
 
 export async function registerStrategyEngineRoutes(app: FastifyInstance) {
+  await app.register(registerVoiceTranscriptionRoutes, {
+    authorize(request) {
+      requireInternalRole(request);
+    },
+  });
   await registerAgentPromptRoutes(app);
   const ingestionMaxBytes = effectiveStrategyIngestionLimit(
     app.config.STRATEGY_INGESTION_MAX_MB,

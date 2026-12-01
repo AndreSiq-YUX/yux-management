@@ -58,6 +58,7 @@ import {
 } from './mission-conversation-schemas.js'
 import { createBullMqJobId } from '../../jobs/queue.js'
 import { listMissionActivity } from './mission-activity.js'
+import { registerVoiceTranscriptionRoutes } from '../voice-transcription/routes.js'
 
 const uuid = z.string().uuid()
 const decimal = z.string().regex(/^\d+(\.\d{1,6})?$/)
@@ -112,6 +113,19 @@ const missionPatch = z.object({
 }).refine((value) => value.title !== undefined || value.objective !== undefined || value.deadlineAt !== undefined || value.budget !== undefined)
 
 export async function registerActionEngineRoutes(app: FastifyInstance) {
+  await app.register(registerVoiceTranscriptionRoutes, {
+    prefix: '/mission-conversations',
+    authorize(request, reply) {
+      const ctx = requireAuth(request)
+      const query = organizationQuery.safeParse(request.query)
+      if (!query.success) return reply.code(400).send({ error: 'invalid_mission_conversation_query' })
+      const { organizationId } = query.data
+      requireAccess(ctx, 'action_engine.write', { organizationId })
+      if (!isMissionConversationRolloutEnabled(app.config, organizationId)) {
+        return reply.code(503).send({ error: 'mission_conversations_disabled' })
+      }
+    },
+  })
   app.get('/public/simulation-reports/:token', async (request, reply) => {
     if (app.config.MISSION_SIMULATION_REPORTS_ENABLED === false) return reply.code(503).send({ error: 'mission_simulation_reports_disabled' })
     const parsed = simulationTokenParams.safeParse(request.params)

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Bot, Building2, FileText, Lightbulb, Loader2, Map, MessageSquarePlus, Send, ShieldCheck } from 'lucide-react'
+import { VoiceInputControls } from '@/components/ui/VoiceInputControls'
+import { appendTranscript, useVoiceInput } from '@/hooks/useVoiceInput'
 import { strategyEngineService, waitForStrategyChatCompletion } from '@/services/strategyEngineService'
 import { apiRequest } from '@/lib/apiClient'
 import type { StrategyAdminChatMode, StrategyChatMessage, StrategyChatSession, StrategyLlmProvider, StrategyModelRoute, StrategyOrganization } from '@/types/strategyEngine'
@@ -50,6 +52,8 @@ type CommercialScope = {
   leads: Array<{ id: string; name: string; company: string | null; stage: string }>
 }
 
+const maxMessageLength = 20_000
+
 export function StrategyAdminChatPanel({
   organizations,
   sessions,
@@ -79,6 +83,11 @@ export function StrategyAdminChatPanel({
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const voice = useVoiceInput('/strategy-engine/voice-transcriptions', sending, text => {
+    setInput(current => appendTranscript(current, text))
+  })
+  const overLimit = input.trim().length > maxMessageLength
+  const controlsDisabled = sending || voice.busy
   const pendingRequest = useRef<AbortController | null>(null)
   const growthRoute = modelRoutes.find(route => route.agentType === 'growth_strategist' && route.routingTier === 'default' && route.status === 'active')
   const activeProvider = growthRoute ? providers.find(provider => (provider.provider_key || provider.providerKey) === growthRoute.provider && provider.status === 'active') : null
@@ -144,7 +153,7 @@ export function StrategyAdminChatPanel({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmed = input.trim()
-    if (!trimmed || sending) return
+    if (!trimmed || sending || voice.busy || overLimit) return
     if (!selectedSessionId && leadId && !commercialScope) {
       setError('Aguarde a consulta da oportunidade antes de enviar.')
       return
@@ -193,7 +202,7 @@ export function StrategyAdminChatPanel({
         <div className="border-b p-4">
           <button
             type="button"
-            disabled={sending}
+            disabled={controlsDisabled}
             onClick={startNewSession}
             className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-yux-600 px-3 py-2 text-sm font-semibold text-white hover:bg-yux-700"
           >
@@ -205,7 +214,7 @@ export function StrategyAdminChatPanel({
         <div className="space-y-3 border-b p-4">
           <label className="space-y-1 text-sm">
             <span className="font-medium text-gray-700">Cliente/prospect</span>
-            <select disabled={sending} value={organizationId} onChange={event => {
+            <select disabled={controlsDisabled} value={organizationId} onChange={event => {
               startNewSession()
               setOrganizationId(event.target.value)
             }} className="w-full rounded-md border border-gray-300 bg-white px-3 py-2">
@@ -217,7 +226,7 @@ export function StrategyAdminChatPanel({
             <div className="space-y-3">
               <label className="block space-y-1 text-sm">
                 <span className="font-medium text-gray-700">Contrato</span>
-                <select value={contractId} disabled={sending || Boolean(selectedSessionId)} onChange={event => {
+                <select value={contractId} disabled={controlsDisabled || Boolean(selectedSessionId)} onChange={event => {
                   setContractId(event.target.value)
                   setLeadId('')
                 }} className="w-full rounded-md border border-gray-300 bg-white px-3 py-2">
@@ -228,7 +237,7 @@ export function StrategyAdminChatPanel({
               </label>
               {showOpportunity ? <label className="block space-y-1 text-sm">
                 <span className="font-medium text-gray-700">Oportunidade do CRM</span>
-                <select value={leadId} disabled={sending || Boolean(selectedSessionId)} onChange={event => setLeadId(event.target.value)} className="w-full rounded-md border border-gray-300 bg-white px-3 py-2">
+                <select value={leadId} disabled={controlsDisabled || Boolean(selectedSessionId)} onChange={event => setLeadId(event.target.value)} className="w-full rounded-md border border-gray-300 bg-white px-3 py-2">
                   <option value="">Sem oportunidade selecionada</option>
                   {commercialScope?.leads.map(lead => <option key={lead.id} value={lead.id}>{lead.company || lead.name} · {lead.stage}</option>)}
                   {leadId && !commercialScope?.leads.some(lead => lead.id === leadId) && <option value={leadId}>Oportunidade da sessão</option>}
@@ -261,7 +270,7 @@ export function StrategyAdminChatPanel({
               <button
                 key={session.id}
                 type="button"
-                disabled={sending}
+                disabled={controlsDisabled}
                 onClick={() => setSelectedSessionId(session.id)}
                 className={`w-full rounded-md border px-3 py-2 text-left text-sm ${session.id === selectedSessionId ? 'border-yux-600 bg-yux-50' : 'border-gray-200 hover:bg-gray-50'}`}
               >
@@ -284,7 +293,7 @@ export function StrategyAdminChatPanel({
               <h2 className="text-lg font-semibold text-gray-900">Chat com Estrategista YUX</h2>
               <p className="text-sm text-gray-600">Analise inicial, diagnostico 48h, plano ideal, proposta e roadmap para uso interno.</p>
             </div>
-            <select value={mode} onChange={event => setMode(event.target.value as StrategyAdminChatMode)} className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
+            <select value={mode} disabled={controlsDisabled} onChange={event => setMode(event.target.value as StrategyAdminChatMode)} className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
               {promptPresets.map(preset => <option key={preset.mode} value={preset.mode}>{preset.label}</option>)}
               <option value="general">Geral</option>
             </select>
@@ -297,6 +306,7 @@ export function StrategyAdminChatPanel({
                 <button
                   key={preset.mode}
                   type="button"
+                  disabled={controlsDisabled}
                   onClick={() => applyPreset(preset)}
                   className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold ${mode === preset.mode ? 'border-yux-600 bg-yux-50 text-yux-800' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}
                 >
@@ -348,14 +358,19 @@ export function StrategyAdminChatPanel({
 
         <form onSubmit={handleSubmit} className="border-t bg-white p-4">
           {error && <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-          <div className="grid gap-3 md:grid-cols-[1fr_auto]">
-            <textarea
+
+          <textarea
+            aria-label="Mensagem para o Estrategista YUX"
               value={input}
               onChange={event => setInput(event.target.value)}
               placeholder="Pergunte ao estrategista YUX..."
-              className="min-h-24 rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-            <button type="submit" disabled={sending || !input.trim()} className="inline-flex items-center justify-center gap-2 rounded-md bg-yux-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+            maxLength={maxMessageLength}
+            className="block min-h-24 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+          />
+          {overLimit && <p role="alert" className="mt-2 text-xs text-red-700">Reduza a mensagem para até 20.000 caracteres.</p>}
+          <div className="mt-3 flex items-end justify-between gap-3">
+            <VoiceInputControls voice={voice} disabled={sending} />
+            <button type="submit" disabled={sending || voice.busy || overLimit || !input.trim()} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-yux-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
               <Send className="h-4 w-4" aria-hidden="true" />
               Enviar
             </button>
