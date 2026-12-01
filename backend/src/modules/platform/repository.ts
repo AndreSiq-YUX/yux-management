@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import type { AuthUser } from '../../auth/routes.js'
+import { ApiError } from '../../http/errors.js'
 
 export type PlatformMembership = {
   organizationId: string
@@ -81,6 +82,7 @@ export type ContractDetails = {
   value?: number
   billingCycle?: string
   notes?: string
+  crmMaxPipelineCount?: number
   createdAt: string
   updatedAt: string
   package: PackageDefinition | null
@@ -648,6 +650,7 @@ export async function updateContract(
     value: number | null
     billingCycle: string
     notes: string | null
+    crmMaxPipelineCount: number
   }>,
 ): Promise<ContractDetails | null> {
   const updates: string[] = []
@@ -667,7 +670,30 @@ export async function updateContract(
   if (input.billingCycle !== undefined) addUpdate('billing_cycle', input.billingCycle)
   if (input.notes !== undefined) addUpdate('notes', input.notes)
 
-  if (updates.length > 0) {
+  if (input.crmMaxPipelineCount !== undefined) {
+    const contractParam = `$${values.length + 1}`
+    const limitParam = `$${values.length + 2}`
+    const actorParam = `$${values.length + 3}`
+    values.push(contractId, input.crmMaxPipelineCount, user.id)
+    const result = await pool.query<{ contract_exists: boolean; crm_updated: boolean }>(
+      `WITH updated_crm AS (
+         UPDATE public.crm_instances
+         SET max_pipeline_count = ${limitParam}, updated_by = ${actorParam}, updated_at = NOW()
+         WHERE contract_id = ${contractParam}
+         RETURNING contract_id
+       ), updated_contract AS (
+         UPDATE public.contracts
+         SET ${[...updates, 'updated_at = NOW()'].join(', ')}
+         WHERE id IN (SELECT contract_id FROM updated_crm)
+         RETURNING id
+       )
+       SELECT EXISTS (SELECT 1 FROM public.contracts WHERE id = ${contractParam}) AS contract_exists,
+              EXISTS (SELECT 1 FROM updated_contract) AS crm_updated`,
+      values,
+    )
+    if (!result.rows[0]?.contract_exists) return null
+    if (!result.rows[0].crm_updated) throw new ApiError(409, 'contract_crm_instance_missing')
+  } else if (updates.length > 0) {
     values.push(contractId)
     await pool.query(
       `UPDATE public.contracts
@@ -837,6 +863,7 @@ async function getContractDetails(
     value: string | number | null
     billing_cycle: string | null
     notes: string | null
+    crm_max_pipeline_count: number | null
     created_at: string
     updated_at: string
     package_key: string | null
@@ -856,6 +883,7 @@ async function getContractDetails(
        c.value,
        c.billing_cycle,
        c.notes,
+       crm.max_pipeline_count AS crm_max_pipeline_count,
        c.created_at,
        c.updated_at,
        p.key AS package_key,
@@ -865,6 +893,7 @@ async function getContractDetails(
        p.updated_at AS package_updated_at
      FROM public.contracts c
      LEFT JOIN public.packages p ON p.id = c.package_id
+     LEFT JOIN public.crm_instances crm ON crm.contract_id = c.id
      WHERE (
        $2::boolean = TRUE
        OR EXISTS (
@@ -916,6 +945,9 @@ async function getContractDetails(
     value: row.value !== null && row.value !== undefined ? Number(row.value) : undefined,
     billingCycle: row.billing_cycle ?? undefined,
     notes: row.notes ?? undefined,
+    ...(user.role === 'yux_admin' && row.crm_max_pipeline_count != null
+      ? { crmMaxPipelineCount: row.crm_max_pipeline_count }
+      : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     package: row.package_key

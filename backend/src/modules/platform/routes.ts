@@ -129,6 +129,7 @@ const contractPatchSchema = contractSchema
   .partial()
   .extend({
     packageId: z.string().uuid().optional(),
+    crmMaxPipelineCount: z.number().int().min(1).max(2147483647).optional(),
   })
 
 const contractModuleSchema = z.object({

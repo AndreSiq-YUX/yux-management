@@ -35,7 +35,9 @@ export function ContractFormModal({
   const [value, setValue] = useState('')
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly')
   const [notes, setNotes] = useState('')
+  const [crmMaxPipelineCount, setCrmMaxPipelineCount] = useState('')
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const formId = useId()
 
   useEffect(() => {
@@ -50,12 +52,17 @@ export function ContractFormModal({
     setValue(contract?.value !== undefined ? String(contract.value) : '')
     setBillingCycle(contract?.billingCycle || 'monthly')
     setNotes(contract?.notes || '')
+    setCrmMaxPipelineCount(contract?.crmMaxPipelineCount?.toString() ?? '')
     setSaving(false)
+    setSaveError('')
   }, [contract, open])
 
+  const showsCrmLimit = contract?.crmMaxPipelineCount !== undefined
+  const numericCrmLimit = Number(crmMaxPipelineCount)
+  const validCrmLimit = Number.isInteger(numericCrmLimit) && numericCrmLimit >= 1 && numericCrmLimit <= 2147483647
   const canSave = useMemo(() => {
-    return !saving && Boolean(clientId && packageId && name.trim())
-  }, [clientId, name, packageId, saving])
+    return !saving && Boolean(clientId && packageId && name.trim()) && (!showsCrmLimit || validCrmLimit)
+  }, [clientId, name, packageId, saving, showsCrmLimit, validCrmLimit])
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -74,6 +81,7 @@ export function ContractFormModal({
     }
 
     setSaving(true)
+    setSaveError('')
     try {
       const saved = contract
         ? await platformService.updateContract(contract.id, {
@@ -81,6 +89,9 @@ export function ContractFormModal({
             endsAt: endsAt || null,
             value: trimmedValue === '' ? null : normalizedValue,
             notes: notes.trim() || null,
+            ...(showsCrmLimit && numericCrmLimit !== contract.crmMaxPipelineCount
+              ? { crmMaxPipelineCount: numericCrmLimit }
+              : {}),
           })
         : await platformService.createContract({
             ...commonPayload,
@@ -94,6 +105,9 @@ export function ContractFormModal({
       onClose()
     } catch (error) {
       console.error('Error saving contract:', error)
+      setSaveError(error instanceof Error && error.message === 'contract_crm_instance_missing'
+        ? 'Este contrato est├í sem uma configura├º├úo de CRM. Atualize a p├ígina e confira o m├│dulo CRM.'
+        : 'N├úo foi poss├¡vel salvar o contrato. Tente novamente.')
     } finally {
       setSaving(false)
     }
@@ -294,6 +308,34 @@ export function ContractFormModal({
               className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-yux-500 focus:ring-yux-500"
             />
           </div>
+
+          {showsCrmLimit && (
+            <div>
+              <label
+                htmlFor={`${formId}-crm-max-pipelines`}
+                className="mb-1 block text-sm font-medium text-gray-700"
+              >
+                M├íximo de funis ativos
+              </label>
+              <input
+                id={`${formId}-crm-max-pipelines`}
+                type="number"
+                min={1}
+                max={2147483647}
+                step={1}
+                required
+                value={crmMaxPipelineCount}
+                onChange={event => setCrmMaxPipelineCount(event.target.value)}
+                aria-describedby={`${formId}-crm-max-pipelines-help`}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-yux-500 focus:ring-yux-500"
+              />
+              <p id={`${formId}-crm-max-pipelines-help`} className="mt-1 text-sm text-gray-600">
+                O limite vale para novos funis do CRM deste contrato. Os funis existentes continuam ativos.
+              </p>
+            </div>
+          )}
+
+          {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
 
           <div className="flex justify-end gap-3 border-t pt-4">
             <button

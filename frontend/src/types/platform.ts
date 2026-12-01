@@ -124,6 +124,7 @@ export interface ContractModule {
 export interface ContractDetails extends Contract {
   package: PackageDefinition | null
   modules: ContractModule[]
+  crmMaxPipelineCount?: number
 }
 
 export interface PortalContractContext {

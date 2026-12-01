@@ -36,8 +36,21 @@ class FakeAuthStore implements AuthStore {
   }
 }
 
+const contractUuid = '10000000-0000-4000-8000-000000000001'
+
 class FakePool {
-  async query(sql: string) {
+  crmMaxPipelineCount: number | null = 1
+  contractPatchParams?: unknown[]
+
+  async query(sql: string, params: unknown[] = []) {
+    if (sql.includes('WITH updated_crm AS')) {
+      this.contractPatchParams = params
+      const contractExists = params.at(-3) === contractUuid
+      const crmUpdated = contractExists && this.crmMaxPipelineCount !== null
+      if (crmUpdated) this.crmMaxPipelineCount = Number(params.at(-2))
+      return { rows: [{ contract_exists: contractExists, crm_updated: crmUpdated }] }
+    }
+
     if (sql.includes('FROM public.contract_modules')) {
       return {
         rows: [{ contract_id: 'contract-1', module_key: 'crm', enabled: true }],
@@ -64,6 +77,7 @@ class FakePool {
             value: '1200.50',
             billing_cycle: 'monthly',
             notes: null,
+            crm_max_pipeline_count: this.crmMaxPipelineCount,
             created_at: '2026-01-01T00:00:00.000Z',
             updated_at: '2026-01-02T00:00:00.000Z',
             package_key: 'growth',
@@ -392,6 +406,7 @@ describe('platform routes', () => {
         name: 'Contrato principal',
         value: 1200.5,
         billingCycle: 'monthly',
+        crmMaxPipelineCount: 1,
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-02T00:00:00.000Z',
         package: {
@@ -406,6 +421,77 @@ describe('platform routes', () => {
         modules: [{ contractId: 'contract-1', moduleKey: 'crm', enabled: true }],
       },
     ])
+  })
+
+  it('updates and returns the CRM pipeline limit with the contract', async () => {
+    const { authStore, token } = buildAuthenticatedAuthStore()
+    const pool = new FakePool()
+    app = await buildServer(testEnv, { authStore, pool: pool as never })
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/platform/contracts/${contractUuid}`,
+      headers: { cookie: sessionCookie(token) },
+      payload: { name: 'Contrato atualizado', crmMaxPipelineCount: 4 },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json().crmMaxPipelineCount).toBe(4)
+    expect(pool.contractPatchParams).toEqual(['Contrato atualizado', contractUuid, 4, 'user-1'])
+  })
+
+  it.each([0, 1.5, 2147483648, '4', null])('rejects an invalid CRM pipeline limit (%s)', async limit => {
+    const { authStore, token } = buildAuthenticatedAuthStore()
+    const pool = new FakePool()
+    app = await buildServer(testEnv, { authStore, pool: pool as never })
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/platform/contracts/${contractUuid}`,
+      headers: { cookie: sessionCookie(token) },
+      payload: { crmMaxPipelineCount: limit },
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(pool.contractPatchParams).toBeUndefined()
+  })
+
+  it('returns a conflict when the contract has no CRM instance', async () => {
+    const { authStore, token } = buildAuthenticatedAuthStore()
+    const pool = new FakePool()
+    pool.crmMaxPipelineCount = null
+    app = await buildServer(testEnv, { authStore, pool: pool as never })
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/platform/contracts/${contractUuid}`,
+      headers: { cookie: sessionCookie(token) },
+      payload: { crmMaxPipelineCount: 4 },
+    })
+
+    expect(response.statusCode).toBe(409)
+    expect(response.json()).toEqual({ error: 'contract_crm_instance_missing' })
+  })
+
+  it.each(['yux_operator', 'client_admin', 'client_member'] as const)('keeps CRM limit administration out of the %s contract API', async role => {
+    const { authStore, token } = buildAuthenticatedAuthStore()
+    authStore.user = { ...authStore.user!, role }
+    const pool = new FakePool()
+    app = await buildServer(testEnv, { authStore, pool: pool as never })
+    const headers = { cookie: sessionCookie(token) }
+
+    const read = await app.inject({ method: 'GET', url: '/api/platform/contracts', headers })
+    const update = await app.inject({
+      method: 'PATCH',
+      url: `/api/platform/contracts/${contractUuid}`,
+      headers,
+      payload: { crmMaxPipelineCount: 4 },
+    })
+
+    expect(read.statusCode).toBe(200)
+    expect(read.json()[0]).not.toHaveProperty('crmMaxPipelineCount')
+    expect(update.statusCode).toBe(403)
+    expect(pool.contractPatchParams).toBeUndefined()
   })
 
   it('returns blueprints with nested setup templates', async () => {

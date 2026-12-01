@@ -382,6 +382,7 @@ export class PlatformService {
     value?: number | null
     billingCycle: BillingCycle
     notes?: string | null
+    crmMaxPipelineCount: number
   }>) {
     return apiRequest<ContractDetails>(`/platform/contracts/${contractId}`, {
       method: 'PATCH',
