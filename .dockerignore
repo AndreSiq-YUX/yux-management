@@ -3,3 +3,5 @@
 !backend/**
 !contracts/
 !contracts/**
+!skills/
+!skills/**
