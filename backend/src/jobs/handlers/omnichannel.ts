@@ -199,6 +199,7 @@ export async function handleInboundMessage(
     }
     const selected = routed && 'context' in routed ? routed : null
     const assistantContext = selected?.context ?? await resolveOmnichannelAssistantContext(pool, organizationId)
+    const conversationMemory = await loadWhatsAppConversationMemory(pool, organizationId, conversationId, inboundMessageId)
     const runtime: Row = env.YUX_AGENT_RUNTIME_URL
       ? await invokeAgentRuntime<Row>(env, '/workflows/execute', {
         organization_id: organizationId,
@@ -209,7 +210,10 @@ export async function handleInboundMessage(
         message: String(message.body || ''),
         profile_key: assistantContext.profileKey,
         source: 'whatsapp',
+        module_key: 'omnichannel',
         mode: 'conversation_turn',
+        ...(conversationMemory.transcript.length ? { transcript: conversationMemory.transcript } : {}),
+        ...(conversationMemory.rollingSummary ? { rolling_summary: conversationMemory.rollingSummary } : {}),
         ...(selected ? { retrieval_context: { scoped_omnichannel_assistant: true } } : {}),
         })
       : buildSafeAiFallback(new Error('agent_runtime_not_configured')) as unknown as Row
@@ -890,4 +894,46 @@ function extractExternalMessageId(data: unknown) {
 
 function safeError(error: unknown) {
   return (error instanceof Error ? error.message : String(error)).slice(0, 1_000).replace(/Bearer\s+[^\s]+/gi, 'Bearer [redacted]')
+}
+
+async function loadWhatsAppConversationMemory(
+  pool: Pick<pg.Pool, 'query'>,
+  organizationId: string,
+  conversationId: string,
+  currentInboundMessageId: string,
+): Promise<{ transcript: Array<{ role: string; content: string }>; rollingSummary: string }> {
+  try {
+    const [messagesResult, conversationResult] = await Promise.all([
+      pool.query<{ direction: string; author_type: string; body: string }>(
+        `SELECT m.direction, m.author_type, m.body
+           FROM public.messages m
+           JOIN public.conversations c ON c.id = m.conversation_id
+          WHERE m.conversation_id = $1
+            AND c.organization_id = $2
+            AND m.id <> $3
+            AND TRIM(COALESCE(m.body, '')) <> ''
+          ORDER BY m.created_at DESC
+          LIMIT 10`,
+        [conversationId, organizationId, currentInboundMessageId],
+      ),
+      pool.query<{ summary: string | null }>(
+        `SELECT summary FROM public.conversations WHERE id = $1 AND organization_id = $2 LIMIT 1`,
+        [conversationId, organizationId],
+      ),
+    ])
+    const chronological = [...(messagesResult?.rows ?? [])].reverse()
+    const transcript: Array<{ role: string; content: string }> = []
+    let usedChars = 0
+    for (const row of chronological) {
+      const content = String(row.body || '').trim().slice(0, 900)
+      if (!content) continue
+      if (usedChars + content.length > 6_000 && transcript.length > 0) break
+      transcript.push({ role: row.direction === 'inbound' ? 'user' : 'assistant', content })
+      usedChars += content.length
+    }
+    const rollingSummary = String(conversationResult?.rows?.[0]?.summary || '').trim().slice(0, 1_500)
+    return { transcript, rollingSummary }
+  } catch {
+    return { transcript: [], rollingSummary: '' }
+  }
 }

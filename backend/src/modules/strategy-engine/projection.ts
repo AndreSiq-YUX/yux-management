@@ -27,7 +27,7 @@ export async function projectStrategyRelease(
 ) {
   const projected: string[] = [];
   for (const item of input.items) {
-    if (!["concept_card", "playbook", "rubric"].includes(item.item_type))
+    if (!["concept_card", "playbook", "rubric", "prompt_rule"].includes(item.item_type))
       continue;
     const payload = item.payload || {};
     const effectiveProfiles = effectiveAllowedProfiles(item.profile_keys, input.allowedAgentProfileKeys, input.blockedAgentProfileKeys);

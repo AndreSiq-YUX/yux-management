@@ -181,6 +181,87 @@ class InMemoryAgentRuntimeStore:
         record = next((item for item in self.tables.get("platform_provider_connections", []) if item.get("provider_key") == provider_key), None)
         return dict(record) if record else None
 
+    def resolve_skills(
+        self,
+        *,
+        organization_id: str | None = None,
+        profile_key: str | None = None,
+        workflow_key: str | None = None,
+        module_key: str | None = None,
+        channel: str | None = None,
+        blueprint_key: str | None = None,
+        assistant_id: str | None = None,
+        audience: str = "client_user",
+    ) -> list[dict[str, Any]]:
+        skills = [s for s in self.tables.get("yux_strategy_skills", []) if s.get("status", "active") == "active"]
+        versions_by_id = {str(v.get("id")): v for v in self.tables.get("yux_strategy_skill_versions", [])}
+        bindings = [b for b in self.tables.get("yux_strategy_skill_bindings", []) if b.get("status", "active") == "active"]
+        resolved: list[dict[str, Any]] = []
+        for skill in skills:
+            if audience == "external_contact" and skill.get("visibility") == "internal_only":
+                continue
+            owner_org = skill.get("owner_organization_id")
+            if owner_org is not None and str(owner_org) != str(organization_id or ""):
+                continue
+            ver = versions_by_id.get(str(skill.get("current_version_id") or ""))
+            if not ver or ver.get("status") != "published":
+                continue
+            matched_bindings = [
+                b for b in bindings
+                if str(b.get("skill_id")) == str(skill.get("id"))
+                and (b.get("organization_id") is None or str(b.get("organization_id")) == str(organization_id or ""))
+                and (b.get("profile_key") is None or b.get("profile_key") == profile_key)
+                and (b.get("workflow_key") is None or b.get("workflow_key") == workflow_key)
+                and (b.get("module_key") is None or b.get("module_key") == module_key)
+                and (b.get("channel") is None or b.get("channel") == channel)
+                and (b.get("blueprint_key") is None or b.get("blueprint_key") == blueprint_key)
+                and (b.get("assistant_id") is None or str(b.get("assistant_id")) == str(assistant_id or ""))
+            ]
+            if not matched_bindings:
+                continue
+            matched_bindings.sort(key=lambda b: (int(b.get("priority") or 100), 0 if b.get("load_mode") == "always_on" else 1))
+            chosen = matched_bindings[0]
+            resolved.append({
+                "skill_id": skill.get("id"),
+                "skill_key": skill.get("skill_key"),
+                "name": skill.get("name"),
+                "summary": ver.get("summary") or skill.get("summary") or "",
+                "trigger_hints": ver.get("trigger_hints") or skill.get("trigger_hints") or [],
+                "trust_level": skill.get("trust_level") or "platform_instruction",
+                "visibility": skill.get("visibility") or "client_safe",
+                "load_mode": chosen.get("load_mode") or skill.get("default_load_mode") or "on_demand",
+                "priority": min(int(chosen.get("priority") or 100), int(skill.get("priority") or 100)),
+                "version_id": ver.get("id"),
+                "version_number": int(ver.get("version_number") or 1),
+                "content_hash": ver.get("content_hash") or "",
+                "instructions_md": ver.get("instructions_md") or "",
+                "examples_md": ver.get("examples_md") or "",
+                "output_guidelines": ver.get("output_guidelines") or "",
+                "allowed_tool_keys": skill.get("allowed_tool_keys") or [],
+            })
+        resolved.sort(key=lambda item: (int(item.get("priority") or 100), str(item.get("skill_key") or "")))
+        return resolved
+
+    def inspect_crm_summary(self, organization_id: str) -> dict[str, Any]:
+        return dict(self.tables.get("_inspect_crm_summary", [{}])[0] if self.tables.get("_inspect_crm_summary") else {"organization_id": organization_id, "pipelines": [], "totals": {}})
+
+    def inspect_campaigns(self, organization_id: str, limit: int = 15) -> dict[str, Any]:
+        rows = self.tables.get("_inspect_campaigns", [])
+        return dict(rows[0]) if rows else {"organization_id": organization_id, "campaigns": []}
+
+    def inspect_workspace_assets(self, organization_id: str, contract_id: str | None = None) -> dict[str, Any]:
+        rows = self.tables.get("_inspect_workspace_assets", [])
+        return dict(rows[0]) if rows else {"organization_id": organization_id, "landing_pages": [], "automations": []}
+
+    def read_strategy_passage(self, card_id: str, organization_id: str | None, profile_key: str, audience: str) -> dict[str, Any] | None:
+        cards = self.tables.get("yux_strategy_concept_cards", [])
+        card = next((c for c in cards if str(c.get("id")) == str(card_id)), None)
+        return dict(card) if card else None
+
+    def inspect_yux_catalog(self, audience: str = "internal_operator") -> dict[str, Any]:
+        rows = self.tables.get("_inspect_yux_catalog", [])
+        return dict(rows[0]) if rows else {"packages": []}
+
 
 @dataclass
 class SupabaseAgentRuntimeStore:
@@ -239,6 +320,7 @@ class PostgresAgentRuntimeStore:
         "marketing_agent_tool_policies", "agent_budget_policies", "strategy_workflow_specs",
         "agent_autonomy_policies", "yux_strategy_concept_cards", "yux_strategy_source_chunks",
         "yux_strategy_source_assets", "yux_strategy_profile_tool_policies",
+        "yux_strategy_skills", "yux_strategy_skill_versions", "yux_strategy_skill_bindings",
         "yux_strategy_card_embeddings", "yux_strategy_chunk_embeddings", "yux_strategy_asset_embeddings",
         "organization_company_profiles", "marketing_brand_profiles", "marketing_products_services",
         "knowledge_sources", "knowledge_entries", "marketing_knowledge_documents",
@@ -789,3 +871,67 @@ class PostgresAgentRuntimeStore:
                 "current_balance": wallet["current_balance"],
                 "unlimited": bool(wallet["is_unlimited"]),
             }
+
+    def resolve_skills(
+        self,
+        *,
+        organization_id: str | None = None,
+        profile_key: str | None = None,
+        workflow_key: str | None = None,
+        module_key: str | None = None,
+        channel: str | None = None,
+        blueprint_key: str | None = None,
+        assistant_id: str | None = None,
+        audience: str = "client_user",
+    ) -> list[dict[str, Any]]:
+        try:
+            with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+                cursor.execute(
+                    """SELECT * FROM private.runtime_resolve_skills_v1(%s, %s, %s, %s, %s, %s, %s)""",
+                    [organization_id, profile_key, workflow_key, module_key, channel, blueprint_key, assistant_id],
+                )
+                rows = [self._row(dict(row)) for row in cursor.fetchall()]
+                if audience == "external_contact":
+                    rows = [r for r in rows if r.get("visibility") != "internal_only"]
+                return rows
+        except Exception:
+            return []
+
+    def inspect_crm_summary(self, organization_id: str) -> dict[str, Any]:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute("SELECT private.runtime_inspect_crm_summary_v1(%s) AS payload", [organization_id])
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}
+
+    def inspect_campaigns(self, organization_id: str, limit: int = 15) -> dict[str, Any]:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute("SELECT private.runtime_inspect_campaigns_v1(%s, %s) AS payload", [organization_id, limit])
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}
+
+    def inspect_workspace_assets(self, organization_id: str, contract_id: str | None = None) -> dict[str, Any]:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute("SELECT private.runtime_inspect_workspace_assets_v1(%s) AS payload", [organization_id])
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}
+
+    def read_strategy_passage(
+        self,
+        card_id: str,
+        organization_id: str | None,
+        profile_key: str,
+        audience: str,
+    ) -> dict[str, Any] | None:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute(
+                "SELECT private.runtime_read_strategy_passage_v1(%s, %s, %s, %s) AS payload",
+                [organization_id, profile_key, audience, card_id],
+            )
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else None
+
+    def inspect_yux_catalog(self, audience: str = "internal_operator") -> dict[str, Any]:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute("SELECT private.runtime_inspect_yux_catalog_v1() AS payload")
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}

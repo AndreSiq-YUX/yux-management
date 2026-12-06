@@ -56,6 +56,22 @@ def sanitize_trace_payload(value: Any, key: str = "") -> Any:
     return value
 
 
+def redact_secrets_for_synthesis(value: Any, key: str = "") -> Any:
+    """Redact secrets and PII while preserving full analytical text for synthesis."""
+    if key.lower() in _SECRET_KEYS:
+        return "[secret redacted]"
+    if isinstance(value, dict):
+        return {
+            str(item_key): redact_secrets_for_synthesis(item_value, str(item_key))
+            for item_key, item_value in value.items()
+        }
+    if isinstance(value, list):
+        return [redact_secrets_for_synthesis(item, key) for item in value]
+    if isinstance(value, str):
+        return _redact_text(value)
+    return value
+
+
 def _sort_nested(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: _sort_nested(value[key]) for key in sorted(value)}

@@ -54,6 +54,14 @@ def provider_request_budget(seconds: float) -> Iterator[None]:
 def provider_request_timeout() -> float:
     deadline = _request_deadline.get()
     if deadline is None:
+        raw = os.getenv("YUX_PROVIDER_TIMEOUT_SECONDS", "").strip()
+        if raw:
+            try:
+                value = float(raw)
+                if math.isfinite(value) and value > 0:
+                    return value
+            except ValueError:
+                pass
         return 45
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -144,13 +152,15 @@ class OpenRouterClient:
         self,
         *,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         max_tokens: int = 1200,
         temperature: float = 0.4,
         fallback_models: list[str] | None = None,
         session_id: str | None = None,
         response_format: dict[str, Any] | None = None,
         reasoning: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any = None,
     ) -> dict[str, Any]:
         if not self.api_key:
             raise ProviderAvailabilityError(f"missing_{self.provider_name}_api_key")
@@ -173,6 +183,10 @@ class OpenRouterClient:
             payload["session_id"] = session_id
         if response_format:
             payload["response_format"] = response_format
+        if tools:
+            payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
 
         response = strategy_metered_transport(
             self.transport,
@@ -208,6 +222,7 @@ class OpenRouterClient:
             "provider": self.provider_name,
             "model": response.get("model") or model,
             "content": message.get("content") or "",
+            **({"tool_calls": message.get("tool_calls")} if message.get("tool_calls") else {}),
             "finish_reason": choice.get("finish_reason"),
             "input_tokens": int(usage.get("prompt_tokens") or 0),
             "output_tokens": output_tokens,

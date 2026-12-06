@@ -45,6 +45,7 @@ describe('strategy admin chat adapter', () => {
   it('maps the queued request to the harness wire format and completes the assistant message', async () => {
     const query = vi.fn()
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'msg-prev-1', role: 'user', content: 'Contexto anterior da operacao' }] })
       .mockResolvedValueOnce({ rows: [{ id: assistantMessageId, status: 'completed', content: 'Plano priorizado' }] })
       .mockResolvedValueOnce({ rows: [{ id: sessionId, title: 'Diagnostique a operacao' }] })
     const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -52,8 +53,10 @@ describe('strategy admin chat adapter', () => {
       expect(payload).toMatchObject({
         profile_key: 'growth_strategist',
         source: 'strategy_admin',
+        module_key: 'strategy_admin',
         organization_id: organizationId,
         mode: 'diagnostic_48h',
+        transcript: [{ role: 'user', content: 'Contexto anterior da operacao' }],
       })
       expect(payload).not.toHaveProperty('organizationId')
       return new Response(JSON.stringify({
@@ -83,7 +86,7 @@ describe('strategy admin chat adapter', () => {
     })
 
     expect(result.assistantMessage).toMatchObject({ status: 'completed', content: 'Plano priorizado' })
-    expect(String(query.mock.calls[1][0])).toContain("status='completed'")
-    expect(query.mock.calls[1][1]).toContain('Plano priorizado')
+    expect(String(query.mock.calls[2][0])).toContain("status='completed'")
+    expect(query.mock.calls[2][1]).toContain('Plano priorizado')
   })
 })

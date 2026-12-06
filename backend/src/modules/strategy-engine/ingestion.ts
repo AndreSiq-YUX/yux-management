@@ -23,6 +23,7 @@ import {
   type StrategyCurationResult,
   type StrategyCurationSection,
 } from './curation.js'
+import { buildStrategyCardEmbeddingText } from './reembed.js'
 
 export const STRATEGY_INGESTION_DEFAULT_LIMIT_BYTES = 150 * 1024 * 1024
 export const STRATEGY_INGESTION_HARD_LIMIT_BYTES = 256 * 1024 * 1024
@@ -727,8 +728,18 @@ async function persistStrategyProposals(
       `SELECT id FROM public.yux_strategy_pack_items WHERE pack_id=$1 AND content_hash=$2`,
       [ingestion.pack_id, contentHash],
     )).rows[0]
+    const compositeBody = buildStrategyCardEmbeddingText({
+      title: item.title,
+      problem: item.problem,
+      principle: item.principle,
+      applicability: item.applicability,
+      diagnosticQuestions: item.diagnosticQuestions,
+      decisionRules: item.decisionRules,
+      antiPatterns: item.contraindications,
+      recommendedActions: item.recommendedActions,
+    }) || item.principle
     if (existing) {
-      persisted.push({ id: existing.id, body: item.principle })
+      persisted.push({ id: existing.id, body: compositeBody })
       continue
     }
     const peers = (await pool.query<{ id: string; title: string; body: string }>(
@@ -748,7 +759,7 @@ async function persistStrategyProposals(
        RETURNING id`,
       [ingestion.pack_id, item.kind, item.title, item.problem, item.principle, item.evidence[0]?.locator, JSON.stringify(payload), ingestion.document_id, contentHash, item.confidence],
     )).rows[0]!
-    persisted.push({ id: row.id, body: item.principle })
+    persisted.push({ id: row.id, body: compositeBody })
   }
   return persisted
 }

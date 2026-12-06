@@ -218,6 +218,9 @@ class ExecuteWorkflowRequest(BaseModel):
     conversation_id: str | None = None
     assistant_id: str | None = None
     mode: str | None = None
+    module_key: str | None = None
+    transcript: list[dict[str, Any]] | None = None
+    rolling_summary: str | None = None
     workflow_spec: dict[str, Any] | None = None
     retrieval_context: dict[str, Any] | None = None
     autonomy_policies: list[dict[str, Any]] | None = None
@@ -230,6 +233,17 @@ class ExecuteWorkflowRequest(BaseModel):
     # Accepted for backward compatibility but ignored: credits are always
     # estimated server-side (see workflow.estimate_workflow_credits).
     estimated_credits: int = Field(default=0, ge=0)
+
+
+class PreviewSkillsRequest(BaseModel):
+    profile_key: str = "growth_strategist"
+    workflow_key: str | None = None
+    module_key: str | None = None
+    channel: str | None = None
+    blueprint_key: str | None = None
+    organization_id: str | None = None
+    assistant_id: str | None = None
+    query: str = ""
 
 
 class PreviewStrategistRequest(BaseModel):
@@ -958,6 +972,32 @@ def create_app(
         except Exception as error:
             logger.exception("Unexpected website profile extraction failure")
             raise HTTPException(status_code=502, detail="website_extraction_failed") from error
+
+    @app.post("/skills/preview", dependencies=[Depends(require_runtime_token)])
+    def preview_skills(request: PreviewSkillsRequest) -> dict[str, Any]:
+        from .skills_runtime import SkillRuntimeService
+        service = SkillRuntimeService(runtime_store)
+        bundle = service.resolve(
+            organization_id=request.organization_id,
+            profile_key=request.profile_key,
+            workflow_key=request.workflow_key,
+            module_key=request.module_key,
+            channel=request.channel,
+            assistant_id=request.assistant_id,
+        )
+        always_on = [*bundle.always_on_platform, *bundle.always_on_tenant]
+        preview_parts = [
+            bundle.platform_instructions_block(),
+            bundle.on_demand_index_block(),
+            bundle.tenant_playbooks_block(),
+        ]
+        return {
+            "source": "agent_runtime",
+            "total_resolved": len(always_on) + len(bundle.on_demand_catalog),
+            "always_on": always_on,
+            "on_demand": bundle.on_demand_catalog,
+            "rendered_prompt_preview": "\n\n".join(part for part in preview_parts if part),
+        }
 
     @app.post("/jobs/process-next", dependencies=[Depends(require_runtime_token)])
     def process_next_job(worker_id: str = "api-worker") -> dict[str, Any]:

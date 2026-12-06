@@ -20,6 +20,7 @@ from .customer_context import CustomerContextService
 from .embedding import QueryEmbeddingService
 from .mission_supervisor import MissionSupervisor
 from .model_profiles import ModelProfile
+from .skills_runtime import SkillRuntimeService
 
 
 DEFAULT_MODEL = "nex-agi/nex-n2.5-mini:free"
@@ -119,28 +120,33 @@ def build_mission_supervisor(
     context: dict[str, Any] | None = None,
 ) -> MissionSupervisor:
     routes = store.list("model_routing_rules", limit=None)
-    route = resolve_route(routes, "mission_supervisor", context=context)
-    model = str(route.get("model_name") or os.getenv("OPENROUTER_MISSION_SUPERVISOR_MODEL") or os.getenv("OPENROUTER_DEFAULT_MODEL") or DEFAULT_MODEL)
-    profile = ModelProfile(
-        key="mission_supervisor",
-        version=int(route.get("version") or 1),
-        provider=str(route.get("provider") or "openrouter"),
-        model=model,
-        temperature=float(route.get("temperature") if route.get("temperature") is not None else 0),
-        max_tokens=int(route.get("max_output_tokens") or 2400),
-        timeout_seconds=int(route.get("timeout_seconds") or 45),
-        max_cost_brl=Decimal(str(route.get("max_cost_per_run") or "0")),
-        fallback_models=[str(route["fallback_model_name"])] if route.get("fallback_model_name") else [],
-        fallback_profile_keys=[],
-        prompt_bundle_hash=sha256(b"yux-mission-supervisor-v1").hexdigest(),
-    )
+    def _profile_for(use_case_key: str, default_max_tokens: int = 2400) -> ModelProfile:
+        r = resolve_route(routes, use_case_key, context=context)
+        m = str(r.get("model_name") or os.getenv("OPENROUTER_MISSION_SUPERVISOR_MODEL") or os.getenv("OPENROUTER_DEFAULT_MODEL") or DEFAULT_MODEL)
+        return ModelProfile(
+            key=use_case_key,
+            version=int(r.get("version") or 1),
+            provider=str(r.get("provider") or "openrouter"),
+            model=m,
+            temperature=float(r.get("temperature") if r.get("temperature") is not None else 0),
+            max_tokens=int(r.get("max_output_tokens") or default_max_tokens),
+            timeout_seconds=int(r.get("timeout_seconds") or 90),
+            max_cost_brl=Decimal(str(r.get("max_cost_per_run") or "0")),
+            fallback_models=[str(r["fallback_model_name"])] if r.get("fallback_model_name") else [],
+            fallback_profile_keys=[],
+            prompt_bundle_hash=sha256(f"yux-{use_case_key}-v1".encode("utf-8")).hexdigest(),
+        )
+
+    profile = _profile_for("mission_supervisor", 2400)
+    campaign_profile = _profile_for("campaign_launch_specialist", 3200)
+    funnel_profile = _profile_for("funnel_nurture_specialist", 3200)
     from .campaign_launch import CampaignLaunchSpecialistWorkflow
     from .funnel_nurture import FunnelNurtureSpecialistWorkflow
     routed_context = {**(context or {}), "record_workflow_attempts": True}
     client = build_routed_client(store, "mission_supervisor", context=routed_context, llm_client=llm_client)
     return MissionSupervisor(client, profile,
-        campaign_launch=CampaignLaunchSpecialistWorkflow(build_routed_client(store, "campaign_launch_specialist", context=routed_context, llm_client=llm_client), profile),
-        funnel_nurture=FunnelNurtureSpecialistWorkflow(build_routed_client(store, "funnel_nurture_specialist", context=routed_context, llm_client=llm_client), profile))
+        campaign_launch=CampaignLaunchSpecialistWorkflow(build_routed_client(store, "campaign_launch_specialist", context=routed_context, llm_client=llm_client), campaign_profile),
+        funnel_nurture=FunnelNurtureSpecialistWorkflow(build_routed_client(store, "funnel_nurture_specialist", context=routed_context, llm_client=llm_client), funnel_profile))
 
 
 def _active(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -361,6 +367,7 @@ def build_strategy_workflow_engine(
         agent_profiles=agents,
         retrieval_service=retrieval,
         customer_context_service=CustomerContextService(store, embedding_service=embedding_service),
+        skill_service=SkillRuntimeService(store),
         workflow_specs=workflows,
         default_autonomy_policies=autonomy_policies,
     )

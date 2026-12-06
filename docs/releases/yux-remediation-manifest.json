@@ -37,10 +37,10 @@
   "migrations": {
     "checksumAlgorithm": "sha256:utf8:lf:bom-and-nul-removed:trim-start:v1",
     "aggregateAlgorithm": "sha256:filename-checksum-lines:v1",
-    "count": 173,
+    "count": 175,
     "first": "0001_auth_core.sql",
-    "last": "0271_presales_admin_accounting.sql",
-    "aggregateSha256": "74811efc45a4708fb8b445b41be7fe16bb71871d8cff1aa4407371ed22e57922",
+    "last": "0273_hybrid_skills_and_runtime_inspection_tools.sql",
+    "aggregateSha256": "5f8d8c6303d1200acf727c94c3b9c6090191c598459456b0e492ce1d588dd9e8",
     "targetVerification": "not_run"
   },
   "contracts": {

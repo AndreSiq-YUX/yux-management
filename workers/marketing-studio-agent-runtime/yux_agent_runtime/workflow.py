@@ -20,7 +20,29 @@ from .source_rules import apply_source_rules
 from .radar import RadarCompanyInput, build_radar_workflow_spec, synthesize_radar_output
 from .runtime_store import AgentRuntimeStore
 from .strategy_usage import measure_without_credit_hold, strategy_usage_stage
-from .trace import TraceRecorder, sanitize_trace_payload, stable_hash
+from .trace import TraceRecorder, redact_secrets_for_synthesis, sanitize_trace_payload, stable_hash
+from .tool_runtime import ReadOnlyToolRuntime, ToolExecutionContext
+
+
+MODE_INSTRUCTIONS: dict[str, str] = {
+    "initial_analysis": "Entregue uma análise inicial executiva cobrindo diagnóstico do gargalo principal, hipóteses prioritárias, dados faltantes e primeiros passos de 7 dias.",
+    "diagnostic_48h": "Entregue um diagnóstico estratégico de 48h priorizado por impacto em caixa e velocidade de execução, separando evidências verificadas de premissas.",
+    "service_plan": "Estruture um plano de serviços modular com escopo, entregáveis, pré-requisitos técnicos, responsáveis e métricas de sucesso.",
+    "proposal": "Estruture uma proposta consultiva clara com diagnóstico, arquitetura da solução, fases, entregáveis, riscos e critérios de validação (sem inventar preços fora do catálogo).",
+    "roadmap_30_60_90": "Monte um Roadmap 30/60/90 dias com objetivos por fase, entregáveis concretos, dependências, KPIs e critérios de passagem entre fases.",
+    "do_not_do": "Liste explicitamente o que NÃO fazer agora, os anti-padrões que desperdiçam caixa/tempo neste estágio e o que precisa ser resolvido antes.",
+}
+
+
+def resolve_module_key(source: str, explicit_module_key: str | None = None) -> str:
+    if explicit_module_key and explicit_module_key.strip():
+        return explicit_module_key.strip()
+    return {
+        "mission_intake": "action_engine",
+        "strategy_admin": "strategy_admin",
+        "whatsapp": "omnichannel",
+        "radar": "radar",
+    }.get(source, "marketing_studio")
 
 
 DEFAULT_SUBAGENTS = [
@@ -266,6 +288,7 @@ class StrategyWorkflowEngine:
     agent_profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
     retrieval_service: Any | None = None
     customer_context_service: Any | None = None
+    skill_service: Any | None = None
     workflow_specs: dict[str, dict[str, Any]] = field(default_factory=dict)
     default_autonomy_policies: list[dict[str, Any]] = field(default_factory=list)
     trace: TraceRecorder = field(init=False)
@@ -298,6 +321,9 @@ class StrategyWorkflowEngine:
         conversation_id: str | None = None,
         assistant_id: str | None = None,
         mode: str | None = None,
+        module_key: str | None = None,
+        transcript: list[dict[str, Any]] | None = None,
+        rolling_summary: str | None = None,
         workflow_spec: dict[str, Any] | None = None,
         retrieval_context: dict[str, Any] | None = None,
         autonomy_policies: list[dict[str, Any]] | None = None,
@@ -364,6 +390,8 @@ class StrategyWorkflowEngine:
                 step.succeed(classification, classification)
 
             supplied_channel = str((retrieval_context or {}).get("delivery_channel") or "").lower() or None
+            effective_module_key = resolve_module_key(source, module_key)
+            effective_channel = supplied_channel or (source if source in ("whatsapp", "webchat", "instagram", "messenger", "email") else None)
             retrieved: dict[str, Any] = {}
             if self.retrieval_service is not None and (not source_rules or source_rules["methodology"] != "forbidden"):
                 agent = self.agent_profiles.get(profile_key) or {}
@@ -381,9 +409,9 @@ class StrategyWorkflowEngine:
                     approved_only=workflow_key == "mission_intake_conversation",
                     contract_id=contract_id,
                     audience=retrieval_audience,
-                    module_key="marketing_studio",
+                    module_key=effective_module_key,
                     workflow_key=workflow_key,
-                    channel=supplied_channel or (source if source in ("whatsapp", "webchat", "instagram", "messenger", "email") else None),
+                    channel=effective_channel,
                 )
             company_context: dict[str, Any] = {}
             if self.customer_context_service is not None:
@@ -415,6 +443,32 @@ class StrategyWorkflowEngine:
                     "assets": [*_as_list(retrieved.get("assets")), *_as_list(supplied.get("assets"))],
                     "knowledge_snippets": _as_list(company_context.get("knowledge_snippets")),
                     "brand_rules": company_context.get("brand_rules") or {},
+                }
+
+            resolved_skills = None
+            if self.skill_service is not None:
+                try:
+                    resolved_skills = self.skill_service.resolve(
+                        organization_id=organization_id,
+                        profile_key=profile_key,
+                        workflow_key=workflow_key,
+                        module_key=effective_module_key,
+                        channel=effective_channel,
+                        assistant_id=assistant_id,
+                        audience=retrieval_audience,
+                    )
+                except Exception:
+                    resolved_skills = None
+
+            if transcript or rolling_summary or resolved_skills:
+                retrieval_context = {
+                    **(retrieval_context or {}),
+                    **({"conversation_transcript": transcript} if transcript else {}),
+                    **({"rolling_summary": rolling_summary} if rolling_summary else {}),
+                    **({"_resolved_skills": resolved_skills} if resolved_skills else {}),
+                    "_effective_module_key": effective_module_key,
+                    "_effective_channel": effective_channel,
+                    "_retrieval_audience": retrieval_audience,
                 }
 
             source_report = apply_source_rules(retrieval_context or {}, source_rules) if source_rules else None
@@ -824,7 +878,10 @@ class StrategyWorkflowEngine:
                 "specialist_analyses": subagent_outputs,
             }
         else:
-            stage_objective += f"\nAnalises: {sanitize_trace_payload(subagent_outputs)}"
+            mode_guidance = MODE_INSTRUCTIONS.get(mode or "", "")
+            if mode_guidance:
+                stage_objective += f"\nDiretriz do modo ({mode}): {mode_guidance}"
+            stage_objective += f"\nAnalises: {redact_secrets_for_synthesis(subagent_outputs)}"
         provider = self._execute_harness_agent(
             run_id=run_id,
             profile_key=profile_key,
@@ -927,7 +984,11 @@ class StrategyWorkflowEngine:
             'Se coverage.incomplete for verdadeiro, explique a lacuna e não proponha execução dependente do trecho ausente. '
             'Essas decisões não substituem as permissões e a configuração verificadas da conta.'
         )
-        agent = {**configured, "base_prompt": objective + strategy_direction}
+        agent = {
+            **configured,
+            "profile_purpose": _string(configured.get("base_prompt")),
+            "base_prompt": objective + strategy_direction,
+        }
         approved_layers = []
         if presales_candidate:
             approved_layers = [_string(presales_instruction or configured.get("base_prompt")), objective + strategy_direction]
@@ -949,6 +1010,39 @@ class StrategyWorkflowEngine:
             "forbidden_actions": agent.get("forbidden_actions", []),
             "approval_policy": agent.get("approval_policy", {}),
         }
+        resolved_skills = (retrieval_context or {}).get("_resolved_skills")
+        platform_skills_block = resolved_skills.platform_instructions_block() if resolved_skills is not None else ""
+        on_demand_skills_index = resolved_skills.on_demand_index_block() if resolved_skills is not None else ""
+        tenant_playbooks_block = resolved_skills.tenant_playbooks_block() if resolved_skills is not None else ""
+        allow_readonly_tools = (
+            stage_key == "synthesizer"
+            and not presales_candidate
+            and not mission_trace
+            and (retrieval_context or {}).get("_effective_channel") != "whatsapp"
+            and (bool(on_demand_skills_index) or bool(organization_id))
+            and callable(getattr(self.store, "inspect_crm_summary", None))
+            and self.skill_service is not None
+        )
+        tool_runtime = None
+        tool_context = None
+        if allow_readonly_tools:
+            tool_context = ToolExecutionContext(
+                organization_id=organization_id,
+                client_id=client_id,
+                contract_id=contract_id,
+                profile_key=profile_key,
+                audience=str((retrieval_context or {}).get("_retrieval_audience") or "internal_operator"),
+                module_key=str((retrieval_context or {}).get("_effective_module_key") or "strategy_admin"),
+                workflow_key=str((retrieval_context or {}).get("workflow_key") or "diagnostic_48h"),
+                channel=(retrieval_context or {}).get("_effective_channel"),
+            )
+            tool_runtime = ReadOnlyToolRuntime(
+                store=self.store,
+                retrieval_service=self.retrieval_service,
+                customer_context_service=self.customer_context_service,
+                skill_bundle=resolved_skills,
+            )
+
         agent_state = {
             "agent": agent,
             "stage_key": stage_key,
@@ -958,6 +1052,11 @@ class StrategyWorkflowEngine:
             "context": {
                 "objective": None if presales_candidate else objective,
                 "strategy_context": strategy_context,
+                "platform_skills_block": platform_skills_block,
+                "on_demand_skills_index": on_demand_skills_index,
+                "tenant_playbooks_block": tenant_playbooks_block,
+                "conversation_transcript": (retrieval_context or {}).get("conversation_transcript") or [],
+                "rolling_summary": (retrieval_context or {}).get("rolling_summary") or "",
                 "brand_summary": (retrieval_context or {}).get("brand_summary"),
                 "brand_rules": (retrieval_context or {}).get("brand_rules") or {},
                 "products": _as_list((retrieval_context or {}).get("products")),
@@ -975,6 +1074,7 @@ class StrategyWorkflowEngine:
             "execute_llm": True,
             "response_format": {"type": "json_object"},
             **({"output_contract": output_contract} if output_contract else {}),
+            **({"tool_runtime": tool_runtime, "tool_context": tool_context, "max_tool_iterations": 4} if tool_runtime is not None else {}),
             "workflow_run_id": run_id,
             "organization_id": organization_id,
             "client_id": client_id,

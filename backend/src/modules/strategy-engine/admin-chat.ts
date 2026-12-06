@@ -230,14 +230,21 @@ export async function processStrategyAdminChat(
       request.leadId ? loadPresalesLead(pool, organizationId, request.leadId, request.contractId) : null,
       loadUserHistory(pool, request.sessionId, presales.userMessageId),
     ]) : [null, null, []] as const
+    const sessionMemory = !presales
+      ? await loadSessionMemory(pool, request.sessionId, request.assistantMessageId)
+      : { transcript: [], rollingSummary: '' }
     const runtime = await invokeAgentRuntime<RuntimeStrategyResult>(env, '/workflows/execute', {
       message: request.message,
       profile_key: 'growth_strategist',
       source: 'strategy_admin',
+      module_key: 'strategy_admin',
+      conversation_id: request.sessionId,
       organization_id: request.organizationId ?? null,
       client_id: runtimeClientId ?? null,
       contract_id: request.contractId ?? null,
       mode: request.mode,
+      ...(sessionMemory.transcript.length ? { transcript: sessionMemory.transcript } : {}),
+      ...(sessionMemory.rollingSummary ? { rolling_summary: sessionMemory.rollingSummary } : {}),
       ...(presales ? {
         presales_candidate: true,
         presales_instruction: presales.instruction,
@@ -380,4 +387,45 @@ function protectRuntimeError(error: unknown) {
   const message = error instanceof Error ? error.message : 'strategy_admin_chat_failed'
   if (message.startsWith('agent_runtime_')) return message.slice(0, 240)
   return 'strategy_admin_chat_failed'
+}
+
+async function loadSessionMemory(
+  pool: Queryable,
+  sessionId: string,
+  excludeMessageId: string,
+): Promise<{ transcript: Array<{ role: string; content: string }>; rollingSummary: string }> {
+  try {
+    const result = await pool.query<{ id: string; role: string; content: string }>(
+      `SELECT id, role, content
+         FROM public.yux_strategy_chat_messages
+        WHERE session_id = $1
+          AND id <> $2
+          AND status = 'completed'
+          AND TRIM(COALESCE(content, '')) <> ''
+        ORDER BY created_at ASC`,
+      [sessionId, excludeMessageId],
+    )
+    const rows = result?.rows ?? []
+    if (!rows.length) return { transcript: [], rollingSummary: '' }
+    const maxRecentMessages = 12
+    const older = rows.length > maxRecentMessages ? rows.slice(0, rows.length - maxRecentMessages) : []
+    const recentCandidates = rows.slice(-maxRecentMessages)
+    const transcript: Array<{ role: string; content: string }> = []
+    let usedChars = 0
+    for (let idx = recentCandidates.length - 1; idx >= 0; idx -= 1) {
+      const row = recentCandidates[idx]!
+      const content = String(row.content || '').trim().slice(0, 2_400)
+      if (!content) continue
+      if (usedChars + content.length > 14_000 && transcript.length > 0) break
+      transcript.unshift({ role: row.role === 'assistant' ? 'assistant' : 'user', content })
+      usedChars += content.length
+    }
+    const rollingSummary = older
+      .map((row) => `${row.role === 'assistant' ? 'Estrategista' : 'Admin'}: ${String(row.content || '').replace(/\s+/g, ' ').trim().slice(0, 260)}`)
+      .join('\n')
+      .slice(0, 4_000)
+    return { transcript, rollingSummary }
+  } catch {
+    return { transcript: [], rollingSummary: '' }
+  }
 }

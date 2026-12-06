@@ -109,10 +109,40 @@ export async function buildMissionOperationalContext(client: Queryable, input: {
     outcomeHash: row.outcome_hash,
     summary: row.summary,
   })).sort((left, right) => left.id.localeCompare(right.id))
-  const liveState = await collectMissionBaseline(client, {
+  const baseLiveState = await collectMissionBaseline(client, {
     organizationId: input.organizationId,
     allowedModules,
   })
+  const [lpRes, formRes, emailRes, seqRes] = await Promise.all([
+    safeRows(() => client.query<{ count: number | string }>(
+      `SELECT COUNT(*)::INT AS count FROM public.landing_pages WHERE organization_id = $1 AND status <> 'archived'`,
+      [input.organizationId],
+    )),
+    safeRows(() => client.query<{ count: number | string }>(
+      `SELECT COUNT(f.id)::INT AS count
+         FROM public.landing_page_forms f
+         JOIN public.landing_pages lp ON lp.id = f.landing_page_id
+        WHERE lp.organization_id = $1 AND lp.status <> 'archived'`,
+      [input.organizationId],
+    )),
+    safeRows(() => client.query<{ count: number | string }>(
+      `SELECT COUNT(*)::INT AS count FROM public.email_templates WHERE organization_id = $1 AND status <> 'archived'`,
+      [input.organizationId],
+    )),
+    safeRows(() => client.query<{ count: number | string }>(
+      `SELECT COUNT(*)::INT AS count FROM public.crm_sequences WHERE organization_id = $1 AND is_active = TRUE`,
+      [input.organizationId],
+    )),
+  ])
+  const liveState = {
+    ...baseLiveState,
+    assets: {
+      landingPagesCount: Number(lpRes.rows[0]?.count ?? 0),
+      leadFormsCount: Number(formRes.rows[0]?.count ?? 0),
+      emailTemplatesCount: Number(emailRes.rows[0]?.count ?? 0),
+      sequencesCount: Number(seqRes.rows[0]?.count ?? 0),
+    },
+  }
   const providerHealth = {
     channels: channels.rows.map((row) => ({ key: row.channel, ready: row.is_active === true }))
       .sort((left, right) => left.key.localeCompare(right.key)),

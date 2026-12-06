@@ -213,6 +213,7 @@ export async function buildMissionPlanRequest(
       companyContext: planningContext.companyContext,
       strategyItems: planningContext.strategyItems,
       knowledgeItems: planningContext.knowledgeItems,
+      learningMemoryItems: planningContext.learningMemoryItems,
     },
     ...(leases?.snapshotId ? { context_snapshot_id: leases.snapshotId } : {}),
     allowed_source_ids: planningContext.sourceIds,

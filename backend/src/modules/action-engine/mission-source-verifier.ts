@@ -51,6 +51,7 @@ type GovernedStrategyRow = {
   title: string
   use_mode: 'internal_reasoning' | 'quotable'
   binding_fingerprint: string
+  legacy_content?: string | null
 }
 
 type GovernedCustomerRow = {
@@ -207,8 +208,13 @@ export async function verifyMissionKnowledgeContext(client: Queryable, input: {
     ) : Promise.resolve({ rows: [] as CustomerEntryRow[] }),
     governedCardIds.length ? client.query<GovernedStrategyRow>(
       `SELECT card.id,release.id AS publication_id,card.pack_item_id AS item_id,
-              BTRIM(card.concept || E'\n' || COALESCE(card.problem_solved,'') || E'\n' ||
-                array_to_string(card.decision_rules,E'\n') || E'\n' || array_to_string(card.recommended_actions,E'\n')) AS content,
+              private.strategy_card_rendered_content(
+                card.concept,card.problem_solved,card.trigger_signals,card.diagnosis_questions,
+                card.decision_rules,card.anti_patterns,card.recommended_actions,card.metadata
+              ) AS content,
+              private.strategy_card_legacy_content(
+                card.concept,card.problem_solved,card.decision_rules,card.recommended_actions
+              ) AS legacy_content,
               release.visibility,card.concept AS title,
               CASE WHEN release.visibility='client_safe' THEN 'quotable' ELSE 'internal_reasoning' END AS use_mode,
               binding.fingerprint AS binding_fingerprint
@@ -229,7 +235,12 @@ export async function verifyMissionKnowledgeContext(client: Queryable, input: {
          WHERE candidate.pack_id=pack.id AND candidate.status='active'
            AND (candidate.organization_id IS NULL OR candidate.organization_id=$1)
            AND (candidate.profile_key IS NULL OR candidate.profile_key=$2)
-           AND (candidate.module_key IS NULL OR candidate.module_key=$3)
+           AND (
+             candidate.module_key IS NULL
+             OR candidate.module_key=$3
+             OR ($3='action_engine' AND candidate.module_key='marketing_studio')
+             OR ($3='marketing_studio' AND candidate.module_key='action_engine')
+           )
            AND (candidate.workflow_key IS NULL OR candidate.workflow_key=$4)
            AND (candidate.channel IS NULL OR candidate.channel=$5)
          HAVING COUNT(*)>0
@@ -286,8 +297,12 @@ export async function verifyMissionKnowledgeContext(client: Queryable, input: {
       if (isGovernedSource(source)) {
         const governed = governedCardById.get(source.id)
         if (!governed) return failed(source)
+        const matchedContent = governed.legacy_content
+          && source.contentHash === hashCanonical({ id: source.id, version: governed.publication_id, content: governed.legacy_content })
+          ? governed.legacy_content
+          : governed.content
         return verifySource(source, {
-          namespace: 'yux', version: governed.publication_id, content: governed.content,
+          namespace: 'yux', version: governed.publication_id, content: matchedContent,
           visibility: governed.visibility, title: input.audience === 'client_user' && governed.visibility === 'internal_only'
             ? 'Metodologia YUX' : governed.title,
           displayMode: input.audience === 'client_user' && governed.visibility === 'internal_only' ? 'generic' : 'named',

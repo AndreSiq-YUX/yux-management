@@ -18,6 +18,10 @@
     "migrate:prod": "node dist/scripts/apply-migrations.js",
     "create-admin:prod": "node dist/scripts/create-admin-user.js",
     "reencrypt-provider-secrets": "tsx scripts/reencrypt-provider-secrets.ts",
+    "skills:sync": "tsx src/scripts/sync-core-skills.ts",
+    "skills:sync:prod": "node dist/src/scripts/sync-core-skills.js",
+    "strategy:reembed": "tsx src/scripts/reembed-strategy-cards.ts",
+    "strategy:reembed:prod": "node dist/src/scripts/reembed-strategy-cards.js",
     "worker": "tsx src/worker.ts"
   },
   "dependencies": {

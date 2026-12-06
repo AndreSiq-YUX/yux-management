@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Activity, Bot, BrainCircuit, Database, GitBranch, MessageCircle, MessageSquare, PackageCheck, Route, Workflow } from 'lucide-react'
+import { Activity, Bot, BrainCircuit, Database, GitBranch, MessageCircle, MessageSquare, PackageCheck, Route, Sparkles, Workflow } from 'lucide-react'
 import { AgentHandoffPanel } from '@/components/strategy-engine/AgentHandoffPanel'
 import { AgentRecommendationPanel } from '@/components/strategy-engine/AgentRecommendationPanel'
 import { AgentPromptsPanel } from '@/components/strategy-engine/AgentPromptsPanel'
@@ -11,6 +11,7 @@ import { StrategyKnowledgePanel } from '@/components/strategy-engine/StrategyKno
 import { StrategyOverviewPanel } from '@/components/strategy-engine/StrategyOverviewPanel'
 import { StrategyPacksPanel } from '@/components/strategy-engine/StrategyPacksPanel'
 import { StrategyProfileConfigPanel } from '@/components/strategy-engine/StrategyProfileConfigPanel'
+import { StrategySkillsPanel } from '@/components/strategy-engine/StrategySkillsPanel'
 import { strategyEngineService } from '@/services/strategyEngineService'
 import type {
   AgentAutonomyPolicy,
@@ -108,6 +109,7 @@ const tabs = [
   { key: 'agent-prompts', label: 'Agentes e prompts', icon: Workflow },
   { key: 'overview', label: 'Visao Geral', icon: Activity },
   { key: 'packs', label: 'Strategy Packs', icon: PackageCheck },
+  { key: 'skills', label: 'Skills', icon: Sparkles },
   { key: 'knowledge', label: 'Ingestao/RAG', icon: Database },
   { key: 'profiles', label: 'Perfis e Guardrails', icon: Bot },
   { key: 'models', label: 'Modelos por Agente', icon: Route },
@@ -341,6 +343,10 @@ export function StrategyEnginePage() {
           onSaveAssistant={input => strategyEngineService.upsertConversationAssistant(input)}
           onSaveRule={input => reloadAfter(() => strategyEngineService.upsertAssistantRoutingRule(input))}
         />
+      )}
+
+      {!loading && !error && activeTab === 'skills' && (
+        <StrategySkillsPanel profiles={data.profiles} />
       )}
 
       {!loading && !error && activeTab === 'knowledge' && (

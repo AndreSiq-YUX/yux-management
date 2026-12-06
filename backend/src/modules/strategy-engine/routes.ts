@@ -18,6 +18,30 @@ import { createBullMqJobId } from "../../jobs/queue.js";
 import { reviewStrategyProposal } from "./curation.js";
 import { registerAgentPromptRoutes } from "./agent-prompts.js";
 import { registerVoiceTranscriptionRoutes } from "../voice-transcription/routes.js";
+import { invokeAgentRuntime } from "../../lib/agent-runtime-client.js";
+import { syncCoreSkills } from "./skills-sync.js";
+import { reembedPublishedStrategyCards } from "./reembed.js";
+import {
+  SkillAccessError,
+  createSkillBodySchema,
+  createStrategySkill,
+  listStrategySkills,
+  previewSkillsBodySchema,
+  publishSkillBodySchema,
+  publishStrategySkill,
+  replaceSkillBindingsBodySchema,
+  replaceStrategySkillBindings,
+  rollbackSkillBodySchema,
+  rollbackStrategySkill,
+  saveSkillDraftBodySchema,
+  saveStrategySkillDraft,
+} from "./skills.js";
+
+const skillParams = z.object({ skillId: z.string().uuid() });
+const reembedBodySchema = z.object({
+  dryRun: z.boolean().optional().default(false),
+  batchSize: z.number().int().min(1).max(100).optional(),
+});
 
 const packParams = z.object({ packId: z.string().uuid() });
 const releaseParams = z.object({ releaseId: z.string().uuid() });
@@ -58,6 +82,8 @@ const proposalReviewBody = z.object({
 const allowedTables = new Set([
   "yux_strategy_agent_profiles",
   "yux_strategy_skills",
+  "yux_strategy_skill_versions",
+  "yux_strategy_skill_bindings",
   "yux_strategy_concept_cards",
   "yux_strategy_source_documents",
   "yux_strategy_source_chunks",
@@ -340,6 +366,190 @@ export async function registerStrategyEngineRoutes(app: FastifyInstance) {
     return publication ?? reply.code(404).send({ error: "strategy_publication_not_found" });
   });
 
+  app.get("/skills", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const skills = await runWithDatabaseRequestContext(
+      { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+      () => listStrategySkills(app.pg),
+    );
+    return { skills };
+  });
+
+  app.post("/skills", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const body = createSkillBodySchema.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "invalid_strategy_skill", issues: body.error.issues });
+    try {
+      const created = await runWithDatabaseRequestContext(
+        { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+        () => createStrategySkill(app.pg, { userId: user.id, role: context.role }, body.data),
+      );
+      return reply.code(201).send({ skill: created });
+    } catch (error) {
+      if (error instanceof SkillAccessError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.post("/skills/:skillId/draft", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const params = skillParams.safeParse(request.params);
+    const body = saveSkillDraftBodySchema.safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_strategy_skill_draft" });
+    try {
+      const updated = await runWithDatabaseRequestContext(
+        { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+        () => saveStrategySkillDraft(app.pg, { userId: user.id, role: context.role }, params.data.skillId, body.data),
+      );
+      return { skill: updated };
+    } catch (error) {
+      if (error instanceof SkillAccessError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.post("/skills/:skillId/publish", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const params = skillParams.safeParse(request.params);
+    const body = publishSkillBodySchema.safeParse(request.body ?? {});
+    if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_strategy_skill_publish" });
+    try {
+      const updated = await runWithDatabaseRequestContext(
+        { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+        () => publishStrategySkill(app.pg, { userId: user.id, role: context.role }, params.data.skillId, body.data),
+      );
+      return { skill: updated };
+    } catch (error) {
+      if (error instanceof SkillAccessError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.post("/skills/:skillId/rollback", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const params = skillParams.safeParse(request.params);
+    const body = rollbackSkillBodySchema.safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_strategy_skill_rollback" });
+    try {
+      const updated = await runWithDatabaseRequestContext(
+        { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+        () => rollbackStrategySkill(app.pg, { userId: user.id, role: context.role }, params.data.skillId, body.data),
+      );
+      return { skill: updated };
+    } catch (error) {
+      if (error instanceof SkillAccessError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.put("/skills/:skillId/bindings", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const params = skillParams.safeParse(request.params);
+    const body = replaceSkillBindingsBodySchema.safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_strategy_skill_bindings" });
+    try {
+      const updated = await runWithDatabaseRequestContext(
+        { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+        () => replaceStrategySkillBindings(app.pg, { userId: user.id, role: context.role }, params.data.skillId, body.data),
+      );
+      return { skill: updated };
+    } catch (error) {
+      if (error instanceof SkillAccessError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.post("/skills/sync-core", async (request, reply) => {
+    const context = requireAdminRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const report = await runWithDatabaseRequestContext(
+      { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+      () => syncCoreSkills(app.pg),
+    );
+    return { report };
+  });
+
+  app.post("/skills/preview", async (request, reply) => {
+    const context = requireInternalRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const body = previewSkillsBodySchema.safeParse(request.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "invalid_strategy_skill_preview" });
+    if (app.config.YUX_AGENT_RUNTIME_URL) {
+      try {
+        const preview = await invokeAgentRuntime<Record<string, unknown>>(app.config, "/skills/preview", {
+          profile_key: body.data.profileKey,
+          workflow_key: body.data.workflowKey ?? null,
+          module_key: body.data.moduleKey ?? null,
+          channel: body.data.channel ?? null,
+          blueprint_key: body.data.blueprintKey ?? null,
+          organization_id: body.data.organizationId ?? null,
+          assistant_id: body.data.assistantId ?? null,
+          query: body.data.query,
+        });
+        return preview;
+      } catch {
+        // Fallback to direct DB RPC preview when runtime is temporarily unreachable
+      }
+    }
+    const rows = await runWithDatabaseRequestContext(
+      { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+      async () => {
+        const res = await app.pg.query(
+          `SELECT skill_id, skill_key, name, summary, trigger_hints, trust_level, visibility,
+                  load_mode, priority, version_id, version_number, content_hash, instructions_md,
+                  examples_md, output_guidelines, allowed_tool_keys
+             FROM private.runtime_resolve_skills_v1($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            body.data.organizationId ?? null,
+            body.data.profileKey,
+            body.data.workflowKey ?? null,
+            body.data.moduleKey ?? null,
+            body.data.channel ?? null,
+            body.data.blueprintKey ?? null,
+            body.data.assistantId ?? null,
+          ],
+        );
+        return res.rows;
+      },
+    );
+    return {
+      source: "database_rpc_fallback",
+      total_resolved: rows.length,
+      always_on: rows.filter((r) => r.load_mode === "always_on"),
+      on_demand: rows.filter((r) => r.load_mode !== "always_on"),
+    };
+  });
+
+  app.post("/reembed-cards", async (request, reply) => {
+    const context = requireAdminRole(request);
+    const user = await getAuthenticatedUser(request, reply);
+    if (!user) return reply;
+    const body = reembedBodySchema.safeParse(request.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "invalid_reembed_request" });
+    const result = await runWithDatabaseRequestContext(
+      { role: context.role, organizationIds: context.organizationIds, serviceRole: "api" },
+      () => reembedPublishedStrategyCards(app.pg, app.config, {
+        dryRun: body.data.dryRun,
+        batchSize: body.data.batchSize,
+      }),
+    );
+    return { result };
+  });
+
   app.post("/query", async (request, reply) => {
     const context = requireInternalRole(request);
     const user = await getAuthenticatedUser(request, reply);
@@ -349,7 +559,13 @@ export async function registerStrategyEngineRoutes(app: FastifyInstance) {
     if (!parsed.success || !allowedTables.has(parsed.data.table)) {
       return reply.code(400).send({ error: "invalid_strategy_engine_query" });
     }
-    if (parsed.data.table === 'model_routing_rules' && parsed.data.operation !== 'select') requireAdminRole(request);
+    if (
+      (parsed.data.table === 'model_routing_rules'
+        || parsed.data.table === 'yux_strategy_skills'
+        || parsed.data.table === 'yux_strategy_skill_versions'
+        || parsed.data.table === 'yux_strategy_skill_bindings')
+      && parsed.data.operation !== 'select'
+    ) requireAdminRole(request);
     if (['yux_strategy_packs', 'yux_strategy_pack_items', 'yux_strategy_pack_bindings'].includes(parsed.data.table)
       && parsed.data.operation !== 'select') requireAdminRole(request);
     if (['yux_strategy_chat_sessions', 'yux_strategy_chat_messages'].includes(parsed.data.table)

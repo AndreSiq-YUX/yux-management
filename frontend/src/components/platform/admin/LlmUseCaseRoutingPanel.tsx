@@ -84,16 +84,27 @@ export function LlmUseCaseRoutingPanel({ providers, routes, useCases, legacyStat
   </section>
 }
 
+const STRATEGIC_OUTPUT_DEFAULTS = new Set([
+  'global_llm',
+  'growth_strategist',
+  'mission_supervisor',
+  'campaign_launch_specialist',
+  'funnel_nurture_specialist',
+  'marketing_strategist',
+  'action_engine_planner',
+])
+
 function initialForm(useCase: AdminLlmUseCaseDefinition, route?: AdminLlmRoute): AdminLlmRouteInput {
   const fallbackRoutes = [...(route?.fallbackRoutes || [])]
   if (route?.fallbackModelName && !fallbackRoutes.some(item => item.provider === route.provider && item.modelName === route.fallbackModelName)) {
     fallbackRoutes.push({ provider: route.provider, modelName: route.fallbackModelName })
   }
+  const defaultMaxOutput = STRATEGIC_OUTPUT_DEFAULTS.has(useCase.key) ? 4096 : 2200
   return { id: route?.id,...(useCase.kind?{kind:useCase.kind,protocol:useCase.kind==='decision'?'openrouter-decisions-alpha-v1':useCase.kind==='research'?'perplexity-agent-v1':'openai-compatible-v1'}:{}),...(useCase.kind==='research'?{researchConfig:route?.researchConfig??{enabled:false,maxSteps:3,maxAttempts:1,timeoutSeconds:45}}:{}),...(useCase.kind==='decision'?{decisionConfig:route?.decisionConfig??{enabled:false,mode:'observe',maxAttempts:1,modelPolicies:{}}}:{}),agentType: route ? route.agentType : useCase.key.startsWith('agent:') ? null : useCase.key,
     organizationId: route?.organizationId || null, clientId: route?.clientId || null,
     contractId: route?.contractId || null, agentId: route?.agentId || (useCase.key.startsWith('agent:') ? useCase.key.slice(6) : null),
     routingTier: route?.routingTier || 'default', provider: route?.provider || (useCase.kind==='research'?'perplexity':'openrouter'), modelName: route?.modelName || '',
-    fallbackModelName: null, fallbackRoutes, maxInputTokens: route?.maxInputTokens || 16000, maxOutputTokens: route?.maxOutputTokens || 2200,
+    fallbackModelName: null, fallbackRoutes, maxInputTokens: route?.maxInputTokens || 16000, maxOutputTokens: route?.maxOutputTokens || defaultMaxOutput,
     temperature: route?.temperature ?? 0.2, maxCostPerRun: route?.maxCostPerRun ?? 0, status: route?.status || 'active' }
 }
 

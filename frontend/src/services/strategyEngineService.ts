@@ -42,6 +42,14 @@ import type {
   StrategyWorkflowSpec,
   StrategySourceDocument,
   StrategySkill,
+  ManagedStrategySkill,
+  ManagedStrategySkillBinding,
+  CreateStrategySkillInput,
+  SaveStrategySkillDraftInput,
+  StrategySkillPreviewInput,
+  StrategySkillPreviewResult,
+  SyncCoreSkillsReport,
+  ReembedCardsResult,
 } from '@/types/strategyEngine'
 
 type DbRow = Record<string, unknown>
@@ -945,6 +953,74 @@ export const strategyEngineService = {
       jobId: row.jobId === undefined ? undefined : String(row.jobId),
       route: row.route,
     }
+  },
+
+  async listManagedSkills(): Promise<ManagedStrategySkill[]> {
+    const response = await apiRequest<{ skills: ManagedStrategySkill[] }>('/strategy-engine/skills')
+    return response.skills ?? []
+  },
+
+  async createManagedSkill(input: CreateStrategySkillInput): Promise<ManagedStrategySkill> {
+    const response = await apiRequest<{ skill: ManagedStrategySkill }>('/strategy-engine/skills', {
+      method: 'POST',
+      body: input,
+    })
+    return response.skill
+  },
+
+  async saveSkillDraft(skillId: string, input: SaveStrategySkillDraftInput): Promise<ManagedStrategySkill> {
+    const response = await apiRequest<{ skill: ManagedStrategySkill }>(`/strategy-engine/skills/${skillId}/draft`, {
+      method: 'POST',
+      body: input,
+    })
+    return response.skill
+  },
+
+  async publishSkill(skillId: string, input: { versionId?: string; changeNote?: string } = {}): Promise<ManagedStrategySkill> {
+    const response = await apiRequest<{ skill: ManagedStrategySkill }>(`/strategy-engine/skills/${skillId}/publish`, {
+      method: 'POST',
+      body: input,
+    })
+    return response.skill
+  },
+
+  async rollbackSkill(skillId: string, targetVersionId: string, note = 'Rollback via Admin'): Promise<ManagedStrategySkill> {
+    const response = await apiRequest<{ skill: ManagedStrategySkill }>(`/strategy-engine/skills/${skillId}/rollback`, {
+      method: 'POST',
+      body: { targetVersionId, note },
+    })
+    return response.skill
+  },
+
+  async replaceSkillBindings(skillId: string, bindings: ManagedStrategySkillBinding[]): Promise<ManagedStrategySkill> {
+    const response = await apiRequest<{ skill: ManagedStrategySkill }>(`/strategy-engine/skills/${skillId}/bindings`, {
+      method: 'PUT',
+      body: { bindings },
+    })
+    return response.skill
+  },
+
+  async syncCoreSkills(): Promise<SyncCoreSkillsReport> {
+    const response = await apiRequest<{ report: SyncCoreSkillsReport }>('/strategy-engine/skills/sync-core', {
+      method: 'POST',
+      body: {},
+    })
+    return response.report
+  },
+
+  async previewSkills(input: StrategySkillPreviewInput): Promise<StrategySkillPreviewResult> {
+    return apiRequest<StrategySkillPreviewResult>('/strategy-engine/skills/preview', {
+      method: 'POST',
+      body: input,
+    })
+  },
+
+  async reembedStrategyCards(options: { dryRun?: boolean; batchSize?: number } = {}): Promise<ReembedCardsResult> {
+    const response = await apiRequest<{ result: ReembedCardsResult }>('/strategy-engine/reembed-cards', {
+      method: 'POST',
+      body: options,
+    })
+    return response.result
   },
 }
 

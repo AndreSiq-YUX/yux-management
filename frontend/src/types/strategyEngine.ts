@@ -579,6 +579,137 @@ export interface StrategySkill {
   status: string
 }
 
+export type SkillLoadMode = 'always_on' | 'on_demand'
+export type SkillTrustLevel = 'platform_instruction' | 'tenant_playbook'
+export type SkillSourceOrigin = 'git_seed' | 'admin_ui'
+
+export interface ManagedStrategySkillVersion {
+  id: string
+  skillId: string
+  versionNumber: number
+  status: 'draft' | 'published' | 'archived'
+  summary: string
+  triggerHints: string[]
+  instructionsMd: string
+  examplesMd: string
+  outputGuidelines: string
+  contentHash: string
+  changeNote: string
+  sourceOrigin: SkillSourceOrigin
+  createdBy: string | null
+  publishedBy: string | null
+  publishedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ManagedStrategySkillBinding {
+  id?: string
+  skillId?: string
+  organizationId?: string | null
+  blueprintKey?: string | null
+  profileKey?: string | null
+  workflowKey?: string | null
+  moduleKey?: string | null
+  channel?: string | null
+  assistantId?: string | null
+  loadMode: SkillLoadMode
+  priority: number
+  status: 'active' | 'paused' | 'archived'
+}
+
+export interface ManagedStrategySkill {
+  id: string
+  skillKey: string
+  name: string
+  description: string
+  summary: string
+  triggerHints: string[]
+  trustLevel: SkillTrustLevel
+  visibility: StrategyVisibility
+  defaultLoadMode: SkillLoadMode
+  sourceOrigin: SkillSourceOrigin
+  ownerOrganizationId: string | null
+  currentVersionId: string | null
+  allowedToolKeys: string[]
+  status: string
+  priority: number
+  createdAt: string
+  updatedAt: string
+  publishedVersion: ManagedStrategySkillVersion | null
+  draftVersion: ManagedStrategySkillVersion | null
+  versions: ManagedStrategySkillVersion[]
+  bindings: ManagedStrategySkillBinding[]
+}
+
+export interface CreateStrategySkillInput {
+  skillKey: string
+  name: string
+  description?: string
+  summary: string
+  trustLevel?: SkillTrustLevel
+  visibility?: StrategyVisibility
+  defaultLoadMode?: SkillLoadMode
+  priority?: number
+  triggerHints?: string[]
+  allowedToolKeys?: string[]
+  instructionsMd: string
+  examplesMd?: string
+  outputGuidelines?: string
+  changeNote?: string
+  publishImmediately?: boolean
+  bindings?: ManagedStrategySkillBinding[]
+}
+
+export interface SaveStrategySkillDraftInput {
+  name?: string
+  description?: string
+  summary: string
+  visibility?: StrategyVisibility
+  defaultLoadMode?: SkillLoadMode
+  priority?: number
+  status?: 'draft' | 'active' | 'archived'
+  triggerHints?: string[]
+  allowedToolKeys?: string[]
+  instructionsMd: string
+  examplesMd?: string
+  outputGuidelines?: string
+  changeNote?: string
+}
+
+export interface StrategySkillPreviewInput {
+  profileKey: string
+  workflowKey?: string
+  moduleKey?: string
+  channel?: string
+  blueprintKey?: string
+  organizationId?: string | null
+  query?: string
+}
+
+export interface StrategySkillPreviewResult {
+  source?: string
+  total_resolved?: number
+  always_on?: Array<Record<string, unknown>>
+  on_demand?: Array<Record<string, unknown>>
+  rendered_prompt_preview?: string
+}
+
+export interface SyncCoreSkillsReport {
+  synced: number
+  updatedVersions: number
+  skippedAdminOverrides: number
+  bindingsUpserted: number
+}
+
+export interface ReembedCardsResult {
+  totalCards: number
+  reembedded: number
+  skippedUpToDate: number
+  model: string | null
+  tokens: number
+}
+
 export interface StrategyConceptCard {
   id: string
   concept: string
