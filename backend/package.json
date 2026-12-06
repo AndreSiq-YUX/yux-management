@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs'); if(fs.existsSync('skills/core')) fs.cpSync('skills/core','dist/skills/core',{recursive:true});\"",
     "start": "node dist/src/index.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",

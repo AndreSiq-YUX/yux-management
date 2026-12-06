@@ -110,7 +110,10 @@ export async function reembedPublishedStrategyCards(
     })
     if (!text) continue
     const hash = strategyCardEmbeddingHash(text)
-    if (row.latest_hash === hash && (!primaryModel || row.latest_model === primaryModel)) {
+    if (
+      row.latest_hash === hash
+      && (!primaryModel || (row.latest_model || '').toLowerCase() === primaryModel.toLowerCase())
+    ) {
       skippedUpToDate += 1
       continue
     }

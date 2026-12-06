@@ -35,7 +35,10 @@ export function resolveCoreSkillsDir(explicitDir?: string): string {
   const moduleDir = dirname(fileURLToPath(import.meta.url))
   const candidates = [
     resolve(process.cwd(), 'skills/core'),
+    resolve(process.cwd(), 'dist/skills/core'),
+    resolve(process.cwd(), 'backend/skills/core'),
     resolve(process.cwd(), '..', 'skills/core'),
+    resolve(moduleDir, '../../../skills/core'),
     resolve(moduleDir, '../../../../skills/core'),
     resolve(moduleDir, '../../../../../skills/core'),
   ]
