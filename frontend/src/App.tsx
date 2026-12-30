@@ -57,6 +57,7 @@ const PortalKnowledgeBasePage = lazy(() => import('@/pages/client-portal/company
 const PortalCreativeAssetsPage = lazy(() => import('@/pages/client-portal/marketing/PortalCreativeAssetsPage').then(module => ({ default: module.PortalCreativeAssetsPage })))
 const PortalEditorialCalendarPage = lazy(() => import('@/pages/client-portal/marketing/PortalEditorialCalendarPage').then(module => ({ default: module.PortalEditorialCalendarPage })))
 const PortalOrganicContentPage = lazy(() => import('@/pages/client-portal/marketing/PortalOrganicContentPage').then(module => ({ default: module.PortalOrganicContentPage })))
+const PortalMarketingAutonomyPage = lazy(() => import('@/pages/client-portal/marketing/PortalMarketingAutonomyPage').then(module => ({ default: module.PortalMarketingAutonomyPage })))
 const PortalDocumentsPage = lazy(() => import('@/pages/client-portal/projects/PortalDocumentsPage').then(module => ({ default: module.PortalDocumentsPage })))
 const PortalAiAgentPage = lazy(() => import('@/pages/client-portal/service-ai/PortalAiAgentPage').then(module => ({ default: module.PortalAiAgentPage })))
 const PortalHandoffQueuesPage = lazy(() => import('@/pages/client-portal/service-ai/PortalHandoffQueuesPage').then(module => ({ default: module.PortalHandoffQueuesPage })))
@@ -86,6 +87,7 @@ const PortalMissionDetailPage = lazy(() => import('@/pages/client-portal/PortalM
 const PortalMissionConversationPage = lazy(() => import('@/pages/client-portal/PortalMissionConversationPage').then(module => ({ default: module.PortalMissionConversationPage })))
 const MissionSimulationReviewPage = lazy(() => import('@/pages/public/MissionSimulationReviewPage').then(module => ({ default: module.MissionSimulationReviewPage })))
 const MissionLearningPage = lazy(() => import('@/pages/platform/MissionLearningPage').then(module => ({ default: module.MissionLearningPage })))
+const MetaMarketingOAuthCallbackPage = lazy(() => import('@/pages/oauth/MetaMarketingOAuthCallbackPage').then(module => ({ default: module.MetaMarketingOAuthCallbackPage })))
 
 function RequireRole({ roles, children }: { roles: Array<'admin' | 'manager' | 'client'>; children: ReactNode }) {
   const { user } = useAuthStore()
@@ -135,6 +137,7 @@ function App() {
         }
       >
         <Route index element={<Navigate to={user?.role === 'client' ? '/portal' : '/dashboard'} replace />} />
+        <Route path="oauth/meta-marketing/callback" element={<MetaMarketingOAuthCallbackPage />} />
         
         {/* Admin/Manager routes */}
         {['admin', 'manager'].includes(user?.role || '') && (
@@ -269,6 +272,7 @@ function App() {
             <Route path="portal/marketing/conteudo" element={<PortalOrganicContentPage />} />
             <Route path="portal/marketing/calendario" element={<PortalEditorialCalendarPage />} />
             <Route path="portal/marketing/criativos" element={<PortalCreativeAssetsPage />} />
+            <Route path="portal/marketing/autonomia" element={<PortalMarketingAutonomyPage />} />
 
             <Route path="portal/automacoes/fluxos" element={<PortalAutomationsPage section="Automacoes" />} />
             <Route path="portal/automacoes/templates" element={<PortalAutomationsPage section="Templates" />} />

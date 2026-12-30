@@ -56,6 +56,15 @@ export type CapabilityContext = {
     pauseProviderCampaign?: (input: Record<string, unknown>) => Promise<unknown>
     adjustCampaignBudget?: (input: Record<string, unknown>) => Promise<unknown>
     generateOptimizationCreativeDraft?: (input: Record<string, unknown>) => Promise<unknown>
+    createCampaignStrategyPlan?: (input: Record<string, unknown>) => Promise<unknown>
+    updateCampaignAdSetTargeting?: (input: Record<string, unknown>) => Promise<unknown>
+    launchCampaignAbTest?: (input: Record<string, unknown>) => Promise<unknown>
+    syncSocialInsights?: (input: Record<string, unknown>) => Promise<unknown>
+    createSocialStrategyPlan?: (input: Record<string, unknown>) => Promise<unknown>
+    createSocialPostDraft?: (input: Record<string, unknown>) => Promise<unknown>
+    scheduleSocialPost?: (input: Record<string, unknown>) => Promise<unknown>
+    publishSocialPostNow?: (input: Record<string, unknown>) => Promise<unknown>
+    cancelScheduledSocialPost?: (input: Record<string, unknown>) => Promise<unknown>
   }
 }
 

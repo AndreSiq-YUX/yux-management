@@ -86,6 +86,16 @@ const envSchema = z.object({
   META_WEBHOOK_VERIFY_TOKEN: optionalString,
   META_WHATSAPP_TEST_ORGANIZATION_ID: optionalString,
   META_WHATSAPP_TEST_PHONE_NUMBER_ID: optionalString,
+  // Isolated Meta Marketing & Organic Social app (YUX Hub Marketing & Ads).
+  // Never reuse META_APP_ID / META_MARKETING_OAUTH_REDIRECT_URI (owned by WhatsApp/Inbox).
+  META_MARKETING_APP_ID: optionalString,
+  META_MARKETING_APP_SECRET: optionalString,
+  META_MARKETING_ADS_REDIRECT_URI: optionalUrl,
+  META_MARKETING_LOGIN_CONFIG_ID: optionalString,
+  META_MARKETING_OAUTH_ENABLED: optionalBoolean,
+  META_ORGANIC_PUBLISHING_ENABLED: optionalBoolean,
+  META_ADS_LIVE_MUTATIONS_ENABLED: optionalBoolean,
+  MARKETING_AUTONOMY_V2_ENABLED: optionalBoolean,
   GOOGLE_OAUTH_CLIENT_ID: optionalString,
   GOOGLE_OAUTH_CLIENT_SECRET: optionalString,
   GOOGLE_MARKETING_OAUTH_REDIRECT_URI: optionalUrl,

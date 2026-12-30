@@ -1,6 +1,26 @@
 export type MarketingOAuthProvider = 'meta_social' | 'google_business_profile' | 'meta_ads' | 'google_ads'
 export type MarketingTargetKind = 'publishing' | 'ads'
 export type OAuthFailureStatus = 'needs_reauth' | 'failed'
+export type MetaMarketingOAuthBundle = 'organic' | 'ads' | 'full'
+
+export interface MetaAdPixelAsset {
+  id: string
+  name: string
+  lastFiredTime?: string | null
+}
+
+export interface MetaTokenDebugResult {
+  isValid: boolean
+  appId?: string
+  type?: string
+  expiresAt?: string | null
+  dataAccessExpiresAt?: string | null
+  scopes: string[]
+  errorMessage?: string
+  sanitizedPayload: Record<string, unknown>
+}
+
+export const DEFAULT_META_MARKETING_GRAPH_VERSION = 'v25.0'
 
 export interface MarketingOAuthToken {
   provider: MarketingOAuthProvider
@@ -70,7 +90,15 @@ export function sanitizeOAuthPayload(value: unknown): unknown {
 export function scopesForMarketingProvider(provider: MarketingOAuthProvider) {
   const normalized = assertProvider(provider)
   if (normalized === 'meta_social') {
-    return ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish']
+    return [
+      'pages_show_list',
+      'pages_read_engagement',
+      'pages_manage_posts',
+      'read_insights',
+      'instagram_basic',
+      'instagram_content_publish',
+      'instagram_manage_insights',
+    ]
   }
   if (normalized === 'meta_ads') {
     return ['ads_management', 'ads_read', 'business_management']
@@ -79,6 +107,40 @@ export function scopesForMarketingProvider(provider: MarketingOAuthProvider) {
     return ['https://www.googleapis.com/auth/business.manage']
   }
   return ['https://www.googleapis.com/auth/adwords']
+}
+
+export function scopesForMetaMarketingBundle(bundle: MetaMarketingOAuthBundle): string[] {
+  if (bundle === 'organic') return scopesForMarketingProvider('meta_social')
+  if (bundle === 'ads') return [...scopesForMarketingProvider('meta_ads'), 'pages_show_list']
+  return [...new Set([...scopesForMarketingProvider('meta_social'), ...scopesForMarketingProvider('meta_ads')])]
+}
+
+export function buildMetaMarketingOAuthUrl(input: {
+  bundle: MetaMarketingOAuthBundle
+  state: string
+  redirectUri: string
+  appId: string
+  configId?: string
+  graphVersion?: string
+}) {
+  const state = requireString(input.state, 'state')
+  const redirectUri = requireString(input.redirectUri, 'redirectUri')
+  const appId = requireString(input.appId, 'appId')
+  const graphVersion = optionalString(input.graphVersion) || DEFAULT_META_MARKETING_GRAPH_VERSION
+  const url = new URL(`https://www.facebook.com/${graphVersion}/dialog/oauth`)
+  url.searchParams.set('client_id', appId)
+  url.searchParams.set('redirect_uri', redirectUri)
+  url.searchParams.set('state', state)
+  url.searchParams.set('response_type', 'code')
+  const configId = optionalString(input.configId)
+  if (configId) {
+    // Facebook Login for Business uses config_id instead of raw scope lists.
+    url.searchParams.set('config_id', configId)
+    url.searchParams.set('override_default_response_type', 'true')
+  } else {
+    url.searchParams.set('scope', scopesForMetaMarketingBundle(input.bundle).join(','))
+  }
+  return url.toString()
 }
 
 export function buildMarketingProviderOAuthUrl(input: {
@@ -94,7 +156,7 @@ export function buildMarketingProviderOAuthUrl(input: {
   const clientId = requireString(input.clientId, 'clientId')
 
   if (provider === 'meta_social' || provider === 'meta_ads') {
-    const url = new URL(`https://www.facebook.com/${input.graphVersion || 'v20.0'}/dialog/oauth`)
+    const url = new URL(`https://www.facebook.com/${input.graphVersion || DEFAULT_META_MARKETING_GRAPH_VERSION}/dialog/oauth`)
     url.searchParams.set('client_id', clientId)
     url.searchParams.set('redirect_uri', redirectUri)
     url.searchParams.set('state', state)
@@ -183,7 +245,7 @@ async function exchangeMetaOAuthCode(input: {
   fetcher?: typeof fetch
 }): Promise<MarketingOAuthToken> {
   const fetcher = input.fetcher || fetch
-  const graphVersion = input.graphVersion || 'v20.0'
+  const graphVersion = input.graphVersion || DEFAULT_META_MARKETING_GRAPH_VERSION
   const shortUrl = new URL(`https://graph.facebook.com/${graphVersion}/oauth/access_token`)
   shortUrl.searchParams.set('client_id', requireString(input.clientId, 'clientId'))
   shortUrl.searchParams.set('client_secret', requireString(input.clientSecret, 'clientSecret'))
@@ -192,18 +254,28 @@ async function exchangeMetaOAuthCode(input: {
   const shortPayload = await getJson(shortUrl, fetcher)
   const shortAccessToken = requireString(shortPayload.access_token, 'access_token')
 
-  const longUrl = new URL(`https://graph.facebook.com/${graphVersion}/oauth/access_token`)
-  longUrl.searchParams.set('grant_type', 'fb_exchange_token')
-  longUrl.searchParams.set('client_id', requireString(input.clientId, 'clientId'))
-  longUrl.searchParams.set('client_secret', requireString(input.clientSecret, 'clientSecret'))
-  longUrl.searchParams.set('fb_exchange_token', shortAccessToken)
-  const longPayload = await getJson(longUrl, fetcher)
+  // System User Access Tokens returned by Facebook Login for Business (config_id)
+  // are already long-lived or non-expiring (no expires_in) and do not support fb_exchange_token.
+  let longPayload: Record<string, unknown> = {}
+  if (shortPayload.expires_in !== undefined && shortPayload.expires_in !== null) {
+    try {
+      const longUrl = new URL(`https://graph.facebook.com/${graphVersion}/oauth/access_token`)
+      longUrl.searchParams.set('grant_type', 'fb_exchange_token')
+      longUrl.searchParams.set('client_id', requireString(input.clientId, 'clientId'))
+      longUrl.searchParams.set('client_secret', requireString(input.clientSecret, 'clientSecret'))
+      longUrl.searchParams.set('fb_exchange_token', shortAccessToken)
+      longPayload = await getJson(longUrl, fetcher)
+    } catch {
+      // Keep the already-valid token returned by the code exchange (e.g., 60-day System User token).
+      longPayload = {}
+    }
+  }
   const accessToken = optionalString(longPayload.access_token) || shortAccessToken
 
   return {
     provider: input.provider,
     accessToken,
-    expiresAt: normalizeTokenExpiry(longPayload.expires_in || shortPayload.expires_in),
+    expiresAt: normalizeTokenExpiry(longPayload.expires_in ?? shortPayload.expires_in),
     scopes: scopesForMarketingProvider(input.provider),
     tokenType: optionalString(longPayload.token_type) || optionalString(shortPayload.token_type),
     sanitizedPayload: sanitizeOAuthPayload({ short: shortPayload, long: longPayload }) as Record<string, unknown>,
@@ -290,8 +362,8 @@ async function listMetaSocialAssets(input: {
   includeAccessTokens?: boolean
   fetcher?: typeof fetch
 }): Promise<MarketingProviderAsset[]> {
-  const url = new URL(`https://graph.facebook.com/${input.graphVersion || 'v20.0'}/me/accounts`)
-  url.searchParams.set('fields', 'id,name,access_token,tasks,instagram_business_account{id,username,name}')
+  const url = new URL(`https://graph.facebook.com/${input.graphVersion || DEFAULT_META_MARKETING_GRAPH_VERSION}/me/accounts`)
+  url.searchParams.set('fields', 'id,name,access_token,category,picture{url},tasks,instagram_business_account{id,username,name,profile_picture_url,followers_count}')
   url.searchParams.set('limit', '100')
   url.searchParams.set('access_token', requireString(input.accessToken, 'accessToken'))
   const payload = await getJson(url, input.fetcher || fetch)
@@ -339,7 +411,7 @@ async function listMetaAdAssets(input: {
   graphVersion?: string
   fetcher?: typeof fetch
 }): Promise<MarketingProviderAsset[]> {
-  const url = new URL(`https://graph.facebook.com/${input.graphVersion || 'v20.0'}/me/adaccounts`)
+  const url = new URL(`https://graph.facebook.com/${input.graphVersion || DEFAULT_META_MARKETING_GRAPH_VERSION}/me/adaccounts`)
   url.searchParams.set('fields', 'account_id,id,name,account_status,currency,timezone_name,business{id,name}')
   url.searchParams.set('limit', '100')
   url.searchParams.set('access_token', requireString(input.accessToken, 'accessToken'))
@@ -434,4 +506,70 @@ async function fetchGoogleJson(url: string, accessToken: string, fetcher: typeof
     headers: { Authorization: `Bearer ${requireString(accessToken, 'accessToken')}` },
   })
   return responseJsonOrThrow(response)
+}
+
+export async function listMetaAdPixels(input: {
+  accessToken: string
+  adAccountId: string
+  graphVersion?: string
+  graphBaseUrl?: string
+  fetcher?: typeof fetch
+}): Promise<MetaAdPixelAsset[]> {
+  const graphVersion = optionalString(input.graphVersion) || DEFAULT_META_MARKETING_GRAPH_VERSION
+  const baseUrl = (optionalString(input.graphBaseUrl) || 'https://graph.facebook.com').replace(/\/$/, '')
+  const rawAccountId = requireString(input.adAccountId, 'adAccountId')
+  const normalizedAct = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`
+  const url = new URL(`${baseUrl}/${graphVersion}/${encodeURIComponent(normalizedAct)}/adspixels`)
+  url.searchParams.set('fields', 'id,name,last_fired_time')
+  url.searchParams.set('limit', '50')
+  url.searchParams.set('access_token', requireString(input.accessToken, 'accessToken'))
+  const payload = await getJson(url, input.fetcher || fetch)
+  const items = Array.isArray(payload.data) ? payload.data.map(safeRecord) : []
+  return items
+    .map((item): MetaAdPixelAsset => ({
+      id: optionalString(item.id) || '',
+      name: optionalString(item.name) || optionalString(item.id) || 'Meta Pixel',
+      lastFiredTime: optionalString(item.last_fired_time) || null,
+    }))
+    .filter(item => Boolean(item.id))
+}
+
+export async function debugMetaToken(input: {
+  inputToken: string
+  appId: string
+  appSecret: string
+  graphVersion?: string
+  graphBaseUrl?: string
+  fetcher?: typeof fetch
+}): Promise<MetaTokenDebugResult> {
+  const graphVersion = optionalString(input.graphVersion) || DEFAULT_META_MARKETING_GRAPH_VERSION
+  const baseUrl = (optionalString(input.graphBaseUrl) || 'https://graph.facebook.com').replace(/\/$/, '')
+  const appAccessToken = `${requireString(input.appId, 'appId')}|${requireString(input.appSecret, 'appSecret')}`
+  const url = new URL(`${baseUrl}/${graphVersion}/debug_token`)
+  url.searchParams.set('input_token', requireString(input.inputToken, 'inputToken'))
+  url.searchParams.set('access_token', appAccessToken)
+  const payload = await getJson(url, input.fetcher || fetch)
+  const data = safeRecord(payload.data)
+  const rawExpiresAt = typeof data.expires_at === 'number' ? data.expires_at : Number(data.expires_at)
+  const rawDataAccessExpiresAt = typeof data.data_access_expires_at === 'number'
+    ? data.data_access_expires_at
+    : Number(data.data_access_expires_at)
+  const errorObj = safeRecord(data.error)
+  const scopes = Array.isArray(data.scopes)
+    ? data.scopes.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : []
+
+  return {
+    isValid: Boolean(data.is_valid),
+    appId: optionalString(data.app_id),
+    type: optionalString(data.type),
+    // Meta returns 0 for non-expiring tokens (Page Access Tokens & System User Tokens).
+    expiresAt: Number.isFinite(rawExpiresAt) && rawExpiresAt > 0 ? new Date(rawExpiresAt * 1000).toISOString() : null,
+    dataAccessExpiresAt: Number.isFinite(rawDataAccessExpiresAt) && rawDataAccessExpiresAt > 0
+      ? new Date(rawDataAccessExpiresAt * 1000).toISOString()
+      : null,
+    scopes,
+    errorMessage: optionalString(errorObj.message),
+    sanitizedPayload: sanitizeOAuthPayload(payload) as Record<string, unknown>,
+  }
 }

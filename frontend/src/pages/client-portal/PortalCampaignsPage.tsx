@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { EmptyState, PageHeader, SkeletonCard } from '@/components/portal-ui'
 import { MetaCampaignBuilder } from '@/components/campaigns/MetaCampaignBuilder'
 import { PortalCampaignsWorkspace } from '@/components/campaigns/PortalCampaignsWorkspace'
+import { MetaMarketingConnectBanner } from '@/components/integrations/MetaMarketingConnectionsPanel'
 import { campaignService } from '@/services/campaignService'
 import { usePlatformStore } from '@/stores/platformStore'
 import type { CreateCampaignDraftInput } from '@/types/campaign'
@@ -100,11 +101,21 @@ export function PortalCampaignsPage() {
   }
 
   return (
-    <PortalCampaignsWorkspace
-      contract={activeContract}
-      campaigns={campaigns}
-      onNewCampaign={() => setMode('meta-builder')}
-      onRefresh={refresh}
-    />
+    <div className="space-y-4">
+      <MetaMarketingConnectBanner
+        contractId={activeContract.id}
+        bundle="ads"
+        returnPath="/portal/marketing/campanhas"
+        title="Conecte sua conta Meta Ads"
+        description="Autorize o app de Marketing & Anúncios para sincronizar campanhas, pixels e estatísticas reais sem afetar o WhatsApp."
+        onConnected={refresh}
+      />
+      <PortalCampaignsWorkspace
+        contract={activeContract}
+        campaigns={campaigns}
+        onNewCampaign={() => setMode('meta-builder')}
+        onRefresh={refresh}
+      />
+    </div>
   )
 }

@@ -29,6 +29,9 @@ import {
 } from '@/components/marketing-studio/editorialCalendar'
 import { useMediaQuery } from '@/components/marketing-studio/useMediaQuery'
 import { usePortalMarketingContext } from '@/hooks/usePortalMarketingContext'
+import { MetaMarketingConnectBanner } from '@/components/integrations/MetaMarketingConnectionsPanel'
+import { SocialPostComposerModal } from '@/components/social-organic/SocialPostComposerModal'
+import { usePlatformStore } from '@/stores/platformStore'
 import { cn } from '@/lib/utils'
 import type { MarketingCalendarItem } from '@/types/marketingStudio'
 
@@ -49,12 +52,14 @@ function uniqueOptions(values: string[], label: (value: string) => string) {
 }
 
 export function PortalEditorialCalendarPage() {
+  const activeContract = usePlatformStore(state => state.activeContract)
   const { loading, error, calendarItems, reload } = usePortalMarketingContext({ resources: ['calendarItems'] })
   const showGrid = useMediaQuery(GRID_QUERY, true)
   const today = useMemo(() => new Date(), [])
   const [view, setView] = useState<CalendarView>('month')
   const [anchor, setAnchor] = useState<Date>(today)
   const [filters, setFilters] = useState<CalendarFilters>(emptyFilters)
+  const [composerOpen, setComposerOpen] = useState(false)
 
   const channelOptions = useMemo(
     () => uniqueOptions(calendarItems.map(item => item.channel), channelLabel),
@@ -99,14 +104,40 @@ export function PortalEditorialCalendarPage() {
       eyebrow="Marketing"
       title="Calendário editorial"
       description="Veja quando cada conteúdo, post e campanha sai. Para criar ou ajustar, use o Marketing Studio; para aprovar, a Central de conteúdo."
-      primaryAction={{ label: 'Planejar no Marketing Studio', href: '/portal/marketing/studio' }}
+      primaryAction={
+        <div className="flex flex-wrap items-center gap-2">
+          {activeContract ? (
+            <button
+              type="button"
+              onClick={() => setComposerOpen(true)}
+              className={portalButtonClasses('primary')}
+            >
+              Novo post / Simular
+            </button>
+          ) : null}
+        </div>
+      }
       metrics={metrics}
       related={[
         { label: 'Central de conteúdo', href: '/portal/marketing/conteudo' },
         { label: 'Campanhas', href: '/portal/marketing/campanhas' },
+        { label: 'Autonomia IA', href: '/portal/marketing/autonomia' },
         { label: 'Aprovações', href: '/portal/projetos/aprovacoes' },
       ]}
     >
+      {activeContract ? (
+        <div className="mb-4">
+          <MetaMarketingConnectBanner
+            contractId={activeContract.id}
+            bundle="organic"
+            returnPath="/portal/marketing/calendario"
+            title="Conecte Facebook e Instagram para agendar publicações"
+            description="Vincule sua Página do Facebook e conta Instagram Business para publicar e acompanhar métricas orgânicas direto pelo calendário."
+            onConnected={() => void reload()}
+          />
+        </div>
+      ) : null}
+
       {loading ? (
         <SkeletonCard lines={8} />
       ) : error ? (
@@ -160,6 +191,14 @@ export function PortalEditorialCalendarPage() {
           )}
         </SectionCard>
       )}
+      {activeContract ? (
+        <SocialPostComposerModal
+          open={composerOpen}
+          contractId={activeContract.id}
+          onClose={() => setComposerOpen(false)}
+          onSaved={() => void reload()}
+        />
+      ) : null}
     </PortalPage>
   )
 }

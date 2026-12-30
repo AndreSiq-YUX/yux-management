@@ -33,9 +33,12 @@ import {
   type PortalPeriod,
   type StatusChipVariant,
 } from '@/components/portal-ui'
+import toast from 'react-hot-toast'
 import { getPendingFeature } from '@/lib/client-portal/pendingFeatures'
 import { formatPortalDateTime, formatRelativeTime } from '@/lib/client-portal/portalDisplay'
 import { cn } from '@/lib/utils'
+import { metaAdsService, type MetaInsightsDatePreset } from '@/services/metaAdsService'
+import { metaMarketingService, type MetaMarketingAdConnection } from '@/services/metaMarketingService'
 import type { PortalCampaign } from '@/types/campaign'
 import type { ContractDetails } from '@/types/platform'
 
@@ -131,7 +134,39 @@ export function PortalCampaignsWorkspace({ contract, campaigns, onNewCampaign, o
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string>()
   const [refreshing, setRefreshing] = useState(false)
+  const [syncingMeta, setSyncingMeta] = useState(false)
+  const [metaConnection, setMetaConnection] = useState<MetaMarketingAdConnection | null>(null)
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS)
+
+  useEffect(() => {
+    let active = true
+    void metaMarketingService
+      .listConnections(contract.id)
+      .then(res => {
+        if (!active) return
+        setMetaConnection(res.adConnections.find(c => c.status === 'connected') || res.adConnections[0] || null)
+      })
+      .catch(() => {
+        if (active) setMetaConnection(null)
+      })
+    return () => { active = false }
+  }, [contract.id])
+
+  const handleSyncMeta = async () => {
+    if (syncingMeta) return
+    setSyncingMeta(true)
+    const preset: MetaInsightsDatePreset = period === 'today' ? 'today' : period === '30d' ? 'last_30d' : 'last_7d'
+    try {
+      await metaAdsService.syncCampaigns(contract.id, metaConnection?.id)
+      const res = await metaAdsService.syncInsights(contract.id, preset, metaConnection?.id)
+      toast.success(`Meta Ads sincronizado (${res.campaignSnapshotsWritten} campanhas atualizadas).`)
+      await onRefresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Conecte sua conta Meta Ads para sincronizar.')
+    } finally {
+      setSyncingMeta(false)
+    }
+  }
 
   const rows = useMemo(() => buildRows(campaigns), [campaigns])
   const filteredRows = useMemo(() => filterRows(rows, activeTab, query, filters), [activeTab, query, rows, filters])
@@ -161,6 +196,11 @@ export function PortalCampaignsWorkspace({ contract, campaigns, onNewCampaign, o
         meta={
           <>
             {contract.name ? <StatusChip icon={Megaphone}>{`Contrato: ${contract.name}`}</StatusChip> : null}
+            {metaConnection ? (
+              <StatusChip icon={CheckCircle2} variant={metaConnection.status === 'connected' ? 'ok' : 'warn'}>
+                {`Meta Ads: ${metaConnection.externalAccountId ? `act_${metaConnection.externalAccountId}` : metaConnection.name}`}
+              </StatusChip>
+            ) : null}
             {channels.length > 0 ? <StatusChip icon={Activity}>{`Canais: ${channels.join(' e ')}`}</StatusChip> : null}
             {lastUpdate ? <StatusChip icon={Clock3}>{`Dados atualizados ${formatRelativeTime(lastUpdate)}`}</StatusChip> : null}
             {rows.length > 0 ? (
@@ -174,8 +214,19 @@ export function PortalCampaignsWorkspace({ contract, campaigns, onNewCampaign, o
           <>
             <div className="flex items-center gap-2">
               <PeriodSelector value={period} onChange={setPeriod} />
-              <PendingBadge code="B10" />
             </div>
+            {metaConnection ? (
+              <button
+                type="button"
+                title="Sincronizar campanhas e métricas com a Meta"
+                onClick={() => void handleSyncMeta()}
+                disabled={syncingMeta}
+                className={portalButtonClasses('ghost')}
+              >
+                <RefreshCw className={cn(syncingMeta && 'animate-spin motion-reduce:animate-none')} />
+                {syncingMeta ? 'Sincronizando Meta...' : 'Sincronizar com Meta'}
+              </button>
+            ) : null}
             <button
               type="button"
               title="Atualizar dados"

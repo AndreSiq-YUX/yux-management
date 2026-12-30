@@ -100,6 +100,41 @@ const googleTokenRefreshScheduler = schedulerActive ? setInterval(() => {
   void scheduleGoogleTokenRefresh().catch((error) => console.error('[worker] google token refresh scheduling failed', error))
 }, googleTokenRefreshIntervalMs) : undefined
 
+const metaTokenMonitorIntervalMs = Number(process.env.META_TOKEN_MONITOR_INTERVAL_MS || 6 * 60 * 60 * 1_000)
+
+function scheduleMetaTokenMonitor() {
+  const window = Math.floor(Date.now() / metaTokenMonitorIntervalMs)
+  return maintenanceQueue.add('maintenance.monitorMetaTokens', { window }, { jobId: createBullMqJobId('maintenance-meta-token-monitor', window) })
+}
+
+if (schedulerActive) void scheduleMetaTokenMonitor().catch((error) => console.error('[worker] meta token monitor scheduling failed', error))
+const metaTokenMonitorScheduler = schedulerActive ? setInterval(() => {
+  void scheduleMetaTokenMonitor().catch((error) => console.error('[worker] meta token monitor scheduling failed', error))
+}, metaTokenMonitorIntervalMs) : undefined
+
+const socialDispatchIntervalMs = Number(process.env.SOCIAL_DISPATCH_INTERVAL_MS || 60_000)
+const socialInsightsIntervalMs = Number(process.env.SOCIAL_INSIGHTS_SYNC_INTERVAL_MS || 6 * 60 * 60 * 1_000)
+
+function scheduleSocialDispatch() {
+  const window = Math.floor(Date.now() / socialDispatchIntervalMs)
+  return maintenanceQueue.add('social.dispatchScheduled', { window }, { jobId: createBullMqJobId('social-dispatch', window) })
+}
+
+function scheduleSocialInsightsSync() {
+  const window = Math.floor(Date.now() / socialInsightsIntervalMs)
+  return maintenanceQueue.add('social.syncInsights', { window }, { jobId: createBullMqJobId('social-insights-sync', window) })
+}
+
+if (schedulerActive) void scheduleSocialDispatch().catch((error) => console.error('[worker] social dispatch scheduling failed', error))
+const socialDispatchScheduler = schedulerActive ? setInterval(() => {
+  void scheduleSocialDispatch().catch((error) => console.error('[worker] social dispatch scheduling failed', error))
+}, socialDispatchIntervalMs) : undefined
+
+if (schedulerActive) void scheduleSocialInsightsSync().catch((error) => console.error('[worker] social insights scheduling failed', error))
+const socialInsightsScheduler = schedulerActive ? setInterval(() => {
+  void scheduleSocialInsightsSync().catch((error) => console.error('[worker] social insights scheduling failed', error))
+}, socialInsightsIntervalMs) : undefined
+
 function scheduleDomainEventDispatch() {
   const window = Math.floor(Date.now() / domainEventDispatchIntervalMs)
   return maintenanceQueue.add('events.dispatchPending', { window, limit: 100 }, { jobId: createBullMqJobId('events-dispatch', window) })
@@ -151,6 +186,9 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   if (maintenanceScheduler) clearInterval(maintenanceScheduler)
   if (priorityScheduler) clearInterval(priorityScheduler)
   if (googleTokenRefreshScheduler) clearInterval(googleTokenRefreshScheduler)
+  if (metaTokenMonitorScheduler) clearInterval(metaTokenMonitorScheduler)
+  if (socialDispatchScheduler) clearInterval(socialDispatchScheduler)
+  if (socialInsightsScheduler) clearInterval(socialInsightsScheduler)
   if (domainEventDispatchScheduler) clearInterval(domainEventDispatchScheduler)
   if (radarCaptureScheduler) clearInterval(radarCaptureScheduler)
   if (actionEngineScheduler) clearInterval(actionEngineScheduler)

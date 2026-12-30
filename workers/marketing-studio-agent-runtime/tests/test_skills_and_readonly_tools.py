@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import unittest
 
 from yux_agent_runtime.harness import Harness, compose_prompt
@@ -263,6 +264,100 @@ class SkillsAndReadOnlyToolsTest(unittest.TestCase):
         self.assertEqual(supervisor.profile.max_tokens, 2200)
         self.assertEqual(supervisor.campaign_launch.profile.max_tokens, 6000)
         self.assertEqual(supervisor.campaign_launch.profile.model, "test/camp")
+
+    def test_readonly_social_metrics_and_autonomy_policy_tools_enforce_tenant_scope(self):
+        captured_calls: list[tuple[str, str | None, str | None, int | None]] = []
+
+        class ScopedStore(InMemoryAgentRuntimeStore):
+            def inspect_social_metrics(self, organization_id: str, contract_id: str | None = None, days: int = 30):
+                captured_calls.append(("social", organization_id, contract_id, days))
+                return {
+                    "organizationId": organization_id,
+                    "connectedProfiles": [{"platform": "instagram", "username": "marca_a"}],
+                    "kpis": {"days": days, "views": 4200, "reach": 3100, "accountsEngaged": 510, "totalInteractions": 620, "followers": 12400, "followsDelta": 85},
+                    "topPosts": [{"providerPostId": "post-a1", "views": 4200}],
+                    "bestSlots": [{"dayOfWeek": 2, "hour": 11, "avgInteractions": 303}],
+                }
+
+            def inspect_marketing_autonomy_policy(self, organization_id: str, contract_id: str | None = None):
+                captured_calls.append(("autonomy", organization_id, contract_id, None))
+                return {
+                    "organizationId": organization_id,
+                    "organizationKillSwitchActive": True,
+                    "autonomyPreset": "L3",
+                    "capabilityMatrix": {
+                        "social.post.schedule": "auto_with_guardrails",
+                        "campaign.activate": "require_approval",
+                    },
+                    "financialGuardrails": {"maxBudgetIncreasePct24h": 15, "maxDailySpendBrl": 1500},
+                    "editorialGuardrails": {"maxPostsPerDayPerProfile": 3},
+                    "brandGuardrails": {"forbiddenTerms": ["garantia absoluta"]},
+                    "circuitBreakers": {"consecutiveFailuresLimit": 3},
+                    "accountOverrides": [{"targetId": "act_123", "paused": False}],
+                    "connectedMetaAdsAccounts": [{"externalAccountId": "act_123", "name": "Conta Meta A"}],
+                }
+
+        runtime = ReadOnlyToolRuntime(store=ScopedStore())
+        ctx_a = ToolExecutionContext(
+            organization_id="org-a",
+            client_id="client-a",
+            contract_id="ct-a",
+            profile_key="growth_strategist",
+            audience="client_user",
+            module_key="action_engine",
+        )
+
+        schema_names = [item["function"]["name"] for item in runtime.tool_schemas(ctx_a)]
+        self.assertIn("inspect_social_metrics", schema_names)
+        self.assertIn("inspect_marketing_autonomy_policy", schema_names)
+
+        # Forged organization_id and contract_id must be ignored; server ctx prevails.
+        social_out = json.loads(
+            runtime.execute("inspect_social_metrics", {"organization_id": "org-b", "contract_id": "ct-evil", "days": 14}, ctx_a)
+        )
+        self.assertEqual(social_out["organizationId"], "org-a")
+        self.assertEqual(social_out["kpis"]["days"], 14)
+        self.assertEqual(social_out["kpis"]["views"], 4200)
+
+        # Out-of-bounds days falls back to default 30.
+        social_fallback = json.loads(
+            runtime.execute("inspect_social_metrics", {"days": 999}, ctx_a)
+        )
+        self.assertEqual(social_fallback["kpis"]["days"], 30)
+
+        # Autonomy policy enforces server-owned tenant scope.
+        policy_out = json.loads(
+            runtime.execute("inspect_marketing_autonomy_policy", {"organization_id": "org-b"}, ctx_a)
+        )
+        self.assertEqual(policy_out["organizationId"], "org-a")
+        self.assertEqual(policy_out["autonomyPreset"], "L3")
+        self.assertTrue(policy_out["organizationKillSwitchActive"])
+        self.assertEqual(policy_out["financialGuardrails"]["maxBudgetIncreasePct24h"], 15)
+        self.assertEqual(policy_out["connectedMetaAdsAccounts"][0]["externalAccountId"], "act_123")
+
+        self.assertEqual(
+            captured_calls,
+            [
+                ("social", "org-a", "ct-a", 14),
+                ("social", "org-a", "ct-a", 30),
+                ("autonomy", "org-a", "ct-a", None),
+            ],
+        )
+
+        # Mutating tools must ALWAYS be rejected by ReadOnlyToolRuntime.
+        for forbidden in ("publish_social_post", "activate_campaign", "delete_published_post", "update_autonomy_profile"):
+            denied = json.loads(runtime.execute(forbidden, {"id": "x"}, ctx_a))
+            self.assertEqual(denied["error"], "tool_not_authorized")
+
+    def test_core_marketing_skills_declare_readonly_social_and_autonomy_tools(self):
+        repo_root = Path(__file__).resolve().parents[3]
+        editorial_content = (repo_root / "skills" / "core" / "editorial-strategy-funnel" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("inspect_social_metrics", editorial_content)
+        self.assertIn("inspect_marketing_autonomy_policy", editorial_content)
+
+        paid_content = (repo_root / "skills" / "core" / "paid-acquisition-launch" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("inspect_campaigns_metrics", paid_content)
+        self.assertIn("inspect_marketing_autonomy_policy", paid_content)
 
 
 if __name__ == "__main__":

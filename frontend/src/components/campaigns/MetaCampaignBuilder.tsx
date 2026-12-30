@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   BarChart3,
   CheckCircle2,
   FileText,
@@ -10,7 +11,6 @@ import {
   Image,
   Link2,
   Megaphone,
-  MessageCircle,
   MousePointer2,
   Radio,
   Save,
@@ -25,19 +25,24 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import {
   PageHeader,
-  PendingBadge,
   ResponsiveTable,
   StatusChip,
   portalButtonClasses,
 } from '@/components/portal-ui'
-import { getPendingFeature } from '@/lib/client-portal/pendingFeatures'
+import { SocialPostPreviewSimulator } from '@/components/social-organic/SocialPostPreviewSimulator'
 import { campaignService } from '@/services/campaignService'
+import {
+  metaMarketingService,
+  type MetaMarketingAdConnection,
+  type MetaMarketingPublishingConnection,
+} from '@/services/metaMarketingService'
 import { cn } from '@/lib/utils'
 import type { AdProviderConnection, CreateCampaignDraftInput } from '@/types/campaign'
 import type { ContractDetails } from '@/types/platform'
 
 type BuilderStepKey = 'strategy' | 'campaign' | 'audience' | 'creative' | 'tracking' | 'review'
-type CampaignObjectiveOption = 'lead_generation' | 'conversions' | 'traffic' | 'awareness' | 'engagement'
+// Strictly aligned to the 4 objectives accepted by campaigns.objective CHECK constraint.
+type CampaignObjectiveOption = 'lead_generation' | 'conversions' | 'traffic' | 'awareness'
 type BuilderStatus = 'complete' | 'editing' | 'pending' | 'blocked'
 
 interface MetaCampaignBuilderProps {
@@ -68,22 +73,36 @@ interface CampaignFormState {
   name: string
   offer: string
   promise: string
+  specialAdCategory: 'NONE' | 'CREDIT' | 'EMPLOYMENT' | 'HOUSING'
+  selectedConnectionId: string
+  startsAt: string
+  endsAt: string
   /** Públicos separados por vírgula. */
   audience: string
+  country: string
+  ageMin: string
+  ageMax: string
+  gender: 'all' | 'female' | 'male'
+  advantageAudience: boolean
   dailyBudget: string
   totalBudget: string
+  destinationType: 'landing_page' | 'lead_form' | 'whatsapp'
+  landingPageUrl: string
+  pixelId: string
   utmCampaign: string
   adHeadline: string
   adText: string
   adCta: string
+  mediaUrl: string
+  mediaType: 'image' | 'video'
+  advantagePlusCreative: boolean
 }
 
 const objectiveCards: ObjectiveCard[] = [
-  { key: 'lead_generation', label: 'Leads', description: 'Capturar contatos no WhatsApp, formulário ou CRM.', icon: Target },
-  { key: 'conversions', label: 'Vendas', description: 'Otimizar para evento comercial ou compra.', icon: BarChart3 },
-  { key: 'traffic', label: 'Tráfego', description: 'Levar visitantes qualificados para uma página.', icon: MousePointer2 },
-  { key: 'engagement', label: 'Engajamento', description: 'Aumentar respostas, conversas e interações.', icon: MessageCircle },
-  { key: 'awareness', label: 'Reconhecimento', description: 'Expandir alcance e lembrança da marca.', icon: Radio },
+  { key: 'lead_generation', label: 'Leads (ODAX)', description: 'Capturar contatos no WhatsApp, formulário ou CRM.', icon: Target },
+  { key: 'conversions', label: 'Vendas (ODAX)', description: 'Otimizar para evento comercial ou compra via Pixel.', icon: BarChart3 },
+  { key: 'traffic', label: 'Tráfego (ODAX)', description: 'Levar visitantes qualificados para uma página.', icon: MousePointer2 },
+  { key: 'awareness', label: 'Reconhecimento (ODAX)', description: 'Expandir alcance e lembrança da marca.', icon: Radio },
 ]
 
 const emptyForm: CampaignFormState = {
@@ -91,14 +110,31 @@ const emptyForm: CampaignFormState = {
   name: '',
   offer: '',
   promise: '',
+  specialAdCategory: 'NONE',
+  selectedConnectionId: '',
+  startsAt: new Date().toISOString().slice(0, 10),
+  endsAt: '',
   audience: '',
+  country: 'BR',
+  ageMin: '21',
+  ageMax: '55',
+  gender: 'all',
+  advantageAudience: true,
   dailyBudget: '',
   totalBudget: '',
+  destinationType: 'landing_page',
+  landingPageUrl: '',
+  pixelId: '',
   utmCampaign: '',
   adHeadline: '',
   adText: '',
-  adCta: '',
+  adCta: 'Saiba mais',
+  mediaUrl: '',
+  mediaType: 'image',
+  advantagePlusCreative: true,
 }
+
+const STEP_ORDER: BuilderStepKey[] = ['strategy', 'campaign', 'audience', 'creative', 'tracking', 'review']
 
 const NEUTRAL_ACCOUNT_LABEL = 'Conta de anúncios: verificar na publicação'
 
@@ -114,10 +150,29 @@ export function MetaCampaignBuilder({
   const [isSaving, setIsSaving] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [connection, setConnection] = useState<AdProviderConnection | null>(null)
+  const [metaAdConnections, setMetaAdConnections] = useState<MetaMarketingAdConnection[]>([])
+  const [metaPublishingConnections, setMetaPublishingConnections] = useState<MetaMarketingPublishingConnection[]>([])
 
   useEffect(() => {
     let cancelled = false
     const loadConnection = async () => {
+      try {
+        const metaConns = await metaMarketingService.listConnections(contract.id)
+        if (!cancelled) {
+          setMetaAdConnections(metaConns.adConnections)
+          setMetaPublishingConnections(metaConns.publishingConnections)
+          const firstMeta = metaConns.adConnections.find(c => c.status === 'connected') || metaConns.adConnections[0]
+          if (firstMeta) {
+            setForm(prev => ({
+              ...prev,
+              selectedConnectionId: prev.selectedConnectionId || firstMeta.id,
+              pixelId: prev.pixelId || firstMeta.defaultPixelId || '',
+            }))
+          }
+        }
+      } catch {
+        // Fallback silently to legacy provider connections below.
+      }
       try {
         const connections = await campaignService.getProviderConnections()
         const metaConnections = connections.filter(item =>
@@ -134,6 +189,19 @@ export function MetaCampaignBuilder({
     void loadConnection()
     return () => { cancelled = true }
   }, [contract.clientId, contract.id])
+
+  const selectedMetaAdConnection = useMemo(
+    () => metaAdConnections.find(item => item.id === form.selectedConnectionId) ?? metaAdConnections[0] ?? null,
+    [form.selectedConnectionId, metaAdConnections],
+  )
+  const linkedPage = useMemo(
+    () => metaPublishingConnections.find(item => item.provider === 'meta_facebook' && item.status === 'connected') ?? metaPublishingConnections[0] ?? null,
+    [metaPublishingConnections],
+  )
+  const linkedInstagram = useMemo(
+    () => metaPublishingConnections.find(item => item.provider === 'meta_instagram' && item.status === 'connected') ?? null,
+    [metaPublishingConnections],
+  )
 
   const audienceTags = useMemo(() => splitList(form.audience), [form.audience])
   const dailyBudget = toAmount(form.dailyBudget)
@@ -169,13 +237,16 @@ export function MetaCampaignBuilder({
     organizationId: organizationId || '',
     clientId: contract.clientId,
     contractId: contract.id,
+    providerConnectionId: selectedMetaAdConnection?.id || connection?.id || undefined,
     provider: 'meta',
     name: form.name.trim(),
-    objective: mapObjective(form.objective),
+    objective: form.objective,
     dailyBudget,
     totalBudget: totalBudget > 0 ? totalBudget : undefined,
+    startsAt: form.startsAt ? new Date(`${form.startsAt}T00:00:00Z`).toISOString() : undefined,
+    endsAt: form.endsAt ? new Date(`${form.endsAt}T23:59:59Z`).toISOString() : undefined,
     utmCampaign: form.utmCampaign.trim() || undefined,
-  }), [contract.clientId, contract.id, dailyBudget, form, organizationId, totalBudget])
+  }), [connection?.id, contract.clientId, contract.id, dailyBudget, form, organizationId, selectedMetaAdConnection?.id, totalBudget])
 
   const handleSaveDraft = async () => {
     setIsSaving(true)
@@ -206,7 +277,11 @@ export function MetaCampaignBuilder({
   ]
 
 
-  const adPending = getPendingFeature('B21')
+  const stepIndex = STEP_ORDER.indexOf(activeStep)
+  const goToRelativeStep = (delta: number) => {
+    const next = STEP_ORDER[Math.min(STEP_ORDER.length - 1, Math.max(0, stepIndex + delta))]
+    if (next) setActiveStep(next)
+  }
 
   return (
     <div className="w-full space-y-6">
@@ -310,162 +385,328 @@ export function MetaCampaignBuilder({
         </nav>
 
         <div className="min-w-0 space-y-4">
-          <BuilderCard title="Estratégia da campanha" description="Defina a tese comercial antes de abrir a configuração técnica.">
-            <div className="space-y-5">
-              <div>
-                <SectionLabel icon={Target} label="Objetivo da campanha" />
-                <div className="mt-3 grid grid-cols-1 gap-3 min-[560px]:grid-cols-2 xl:grid-cols-5">
-                  {objectiveCards.map(objective => (
-                    <button
-                      key={objective.key}
-                      type="button"
-                      aria-pressed={form.objective === objective.key}
-                      onClick={() => setField('objective')(objective.key)}
-                      className={cn(
-                        'min-h-[110px] rounded-lg border bg-yx-surface p-4 text-left transition-colors',
-                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yx-blue',
-                        form.objective === objective.key
-                          ? 'border-yx-blue bg-yx-blue-soft'
-                          : 'border-yx-line-strong hover:border-yx-blue',
-                      )}
-                    >
-                      <span
+          {activeStep === 'strategy' ? (
+            <BuilderCard title="1. Estratégia e objetivo (ODAX)" description="Defina o objetivo oficial da Meta, a oferta e a tese comercial antes da configuração técnica.">
+              <div className="space-y-5">
+                <div>
+                  <SectionLabel icon={Target} label="Objetivo da campanha" />
+                  <div className="mt-3 grid grid-cols-1 gap-3 min-[560px]:grid-cols-2 xl:grid-cols-4">
+                    {objectiveCards.map(objective => (
+                      <button
+                        key={objective.key}
+                        type="button"
+                        aria-pressed={form.objective === objective.key}
+                        onClick={() => setField('objective')(objective.key)}
                         className={cn(
-                          'flex h-9 w-9 items-center justify-center rounded-full border',
-                          form.objective === objective.key ? 'border-yx-blue bg-yx-surface text-yx-blue' : 'border-yx-line-strong text-yx-fg-3',
+                          'min-h-[110px] rounded-lg border bg-yx-surface p-4 text-left transition-colors',
+                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yx-blue',
+                          form.objective === objective.key
+                            ? 'border-yx-blue bg-yx-blue-soft'
+                            : 'border-yx-line-strong hover:border-yx-blue',
                         )}
                       >
-                        <objective.icon aria-hidden="true" className="h-4 w-4" />
-                      </span>
-                      <span className="mt-3 block text-sm font-semibold text-yx-fg">{objective.label}</span>
-                      <span className="mt-1 block text-xs leading-5 text-yx-fg-3">{objective.description}</span>
-                    </button>
-                  ))}
+                        <span
+                          className={cn(
+                            'flex h-9 w-9 items-center justify-center rounded-full border',
+                            form.objective === objective.key ? 'border-yx-blue bg-yx-surface text-yx-blue' : 'border-yx-line-strong text-yx-fg-3',
+                          )}
+                        >
+                          <objective.icon aria-hidden="true" className="h-4 w-4" />
+                        </span>
+                        <span className="mt-3 block text-sm font-semibold text-yx-fg">{objective.label}</span>
+                        <span className="mt-1 block text-xs leading-5 text-yx-fg-3">{objective.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <EditableField label="Nome da campanha" value={form.name} placeholder="Ex.: Captação de leads - Julho" onChange={setField('name')} />
+                  <EditableField label="Oferta principal" value={form.offer} placeholder="Ex.: Diagnóstico gratuito em 48h" onChange={setField('offer')} />
+                  <EditableField
+                    label="Promessa comercial"
+                    value={form.promise}
+                    placeholder="Ex.: Reduzir a perda de leads por demora no atendimento"
+                    onChange={setField('promise')}
+                    className="xl:col-span-2"
+                  />
+                </div>
+
+                <label className="block text-xs font-medium text-yx-fg-2">
+                  Categoria especial de anúncios da Meta
+                  <select
+                    value={form.specialAdCategory}
+                    onChange={e => setField('specialAdCategory')(e.target.value as CampaignFormState['specialAdCategory'])}
+                    className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                  >
+                    <option value="NONE">Nenhuma categoria especial</option>
+                    <option value="CREDIT">Crédito / Financeiro</option>
+                    <option value="EMPLOYMENT">Emprego / Vagas</option>
+                    <option value="HOUSING">Imóveis / Moradia</option>
+                  </select>
+                </label>
+              </div>
+            </BuilderCard>
+          ) : null}
+
+          {activeStep === 'campaign' ? (
+            <BuilderCard title="2. Conta Meta Ads, orçamento e cronograma" description="Escolha a conta de anúncios vinculada, a verba diária/total e a janela de veiculação.">
+              <div className="space-y-4">
+                <label className="block text-xs font-medium text-yx-fg-2">
+                  Conta de anúncios conectada
+                  <select
+                    value={form.selectedConnectionId}
+                    onChange={e => setField('selectedConnectionId')(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                  >
+                    {metaAdConnections.length === 0 ? (
+                      <option value="">{connection ? `${connection.name}` : 'Nenhuma conta Meta Ads vinculada ainda'}</option>
+                    ) : (
+                      metaAdConnections.map(conn => (
+                        <option key={conn.id} value={conn.id}>
+                          {conn.name} ({conn.externalAccountId ? `act_${conn.externalAccountId}` : conn.status})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <EditableField label="Orçamento diário (R$)" value={form.dailyBudget} placeholder="Ex.: 80" inputMode="decimal" onChange={setField('dailyBudget')} />
+                  <EditableField label="Orçamento total (R$)" value={form.totalBudget} placeholder="Ex.: 2400" inputMode="decimal" onChange={setField('totalBudget')} />
+                  <label className="block text-xs font-medium text-yx-fg-2">
+                    Data de início
+                    <input
+                      type="date"
+                      value={form.startsAt}
+                      onChange={e => setField('startsAt')(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-yx-fg-2">
+                    Data de término (opcional)
+                    <input
+                      type="date"
+                      value={form.endsAt}
+                      onChange={e => setField('endsAt')(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                    />
+                  </label>
                 </div>
               </div>
+            </BuilderCard>
+          ) : null}
 
-              <div className="grid gap-4 xl:grid-cols-2">
-                <EditableField label="Nome da campanha" value={form.name} placeholder="Ex.: Captação de leads - Julho" onChange={setField('name')} />
-                <EditableField label="Oferta principal" value={form.offer} placeholder="Ex.: Diagnóstico gratuito em 48h" onChange={setField('offer')} />
+          {activeStep === 'audience' ? (
+            <BuilderCard title="3. Público e segmentação (Ad Set)" description="Configure localização, faixa etária, interesses e Advantage+ Audience.">
+              <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <EditableField label="País (ISO)" value={form.country} placeholder="BR" onChange={setField('country')} />
+                  <EditableField label="Idade mínima" value={form.ageMin} placeholder="21" inputMode="numeric" onChange={setField('ageMin')} />
+                  <EditableField label="Idade máxima" value={form.ageMax} placeholder="55" inputMode="numeric" onChange={setField('ageMax')} />
+                </div>
+
+                <label className="block text-xs font-medium text-yx-fg-2">
+                  Gênero
+                  <select
+                    value={form.gender}
+                    onChange={e => setField('gender')(e.target.value as CampaignFormState['gender'])}
+                    className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                  >
+                    <option value="all">Todos</option>
+                    <option value="female">Feminino</option>
+                    <option value="male">Masculino</option>
+                  </select>
+                </label>
+
                 <EditableField
-                  label="Promessa comercial"
-                  value={form.promise}
-                  placeholder="Ex.: Reduzir a perda de leads por demora no atendimento"
-                  onChange={setField('promise')}
-                  className="xl:col-span-2"
+                  label="Públicos / Interesses (separados por vírgula)"
+                  value={form.audience}
+                  placeholder="Ex.: Clínicas médicas, Odontologia, Saúde particular"
+                  onChange={setField('audience')}
                 />
-              </div>
+                <div className="flex flex-wrap gap-2">
+                  {audienceTags.length > 0 ? (
+                    audienceTags.map(tag => <StatusChip key={tag}>{tag}</StatusChip>)
+                  ) : (
+                    <span className="text-xs text-yx-fg-3">Nenhum público definido ainda.</span>
+                  )}
+                </div>
 
-              <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-                <section className="rounded-lg border border-yx-line bg-yx-surface-2 p-4">
-                  <SectionLabel icon={Users} label="Público principal" />
-                  <p className="mt-2 text-sm leading-6 text-yx-fg-2">Descreva quem deve ver o anúncio. Separe os públicos por vírgula.</p>
-                  <EditableField
-                    label="Públicos"
-                    value={form.audience}
-                    placeholder="Ex.: Clínicas médicas, Odontologia, Saúde particular"
-                    onChange={setField('audience')}
-                    className="mt-3"
+                <label className="flex items-center gap-2 rounded-lg border border-yx-line bg-yx-surface-2 p-3 text-xs text-yx-fg">
+                  <input
+                    type="checkbox"
+                    checked={form.advantageAudience}
+                    onChange={e => setField('advantageAudience')(e.target.checked)}
                   />
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {audienceTags.length > 0 ? (
-                      audienceTags.map(tag => <StatusChip key={tag}>{tag}</StatusChip>)
-                    ) : (
-                      <span className="text-xs text-yx-fg-3">Nenhum público definido.</span>
-                    )}
-                  </div>
-                </section>
-
-                <section className="rounded-lg border border-yx-warn-line bg-yx-warn-soft p-4">
-                  <div className="flex gap-3">
-                    <AlertCircle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-yx-warn" />
-                    <div>
-                      <p className="text-sm font-semibold text-yx-fg">Categoria especial</p>
-                      <p className="mt-1 text-xs leading-5 text-yx-fg-2">Confirmar se há restrição aplicável antes de enviar para aprovação.</p>
-                    </div>
-                  </div>
-                </section>
+                  <span>Ativar <strong>Advantage+ Audience</strong> (expansão inteligente de público pela IA da Meta)</span>
+                </label>
               </div>
-            </div>
-          </BuilderCard>
+            </BuilderCard>
+          ) : null}
 
-          <BuilderCard title="Orçamento e rastreamento">
-            <div className="grid gap-4 xl:grid-cols-3">
-              <EditableField label="Orçamento diário (R$)" value={form.dailyBudget} placeholder="Ex.: 80" inputMode="decimal" onChange={setField('dailyBudget')} />
-              <EditableField label="Orçamento total (R$)" value={form.totalBudget} placeholder="Ex.: 2400" inputMode="decimal" onChange={setField('totalBudget')} />
-              <EditableField label="UTM da campanha" value={form.utmCampaign} placeholder="Ex.: diagnostico_48h" onChange={setField('utmCampaign')} />
-            </div>
-          </BuilderCard>
+          {activeStep === 'creative' ? (
+            <BuilderCard title="4. Criativos e Advantage+ Creative" description="Edite copy, mídia e CTA; visualize o resultado fiel no simulador multi-dispositivo ao lado.">
+              <div className="space-y-4">
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <EditableField
+                    label="Título do anúncio (Headline)"
+                    value={form.adHeadline}
+                    placeholder="Ex.: Quanto o atendimento lento custa para você?"
+                    onChange={setField('adHeadline')}
+                    className="xl:col-span-2"
+                  />
+                  <EditableField
+                    label="Texto principal do anúncio"
+                    value={form.adText}
+                    placeholder="Ex.: Receba um diagnóstico rápido com plano de ação."
+                    onChange={setField('adText')}
+                    className="xl:col-span-2"
+                  />
+                  <EditableField
+                    label="Chamada para ação (botão CTA)"
+                    value={form.adCta}
+                    placeholder="Ex.: Saiba mais"
+                    onChange={setField('adCta')}
+                  />
+                  <label className="block text-xs font-medium text-yx-fg-2">
+                    Tipo de mídia
+                    <select
+                      value={form.mediaType}
+                      onChange={e => setField('mediaType')(e.target.value as 'image' | 'video')}
+                      className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                    >
+                      <option value="image">Imagem (/adimages)</option>
+                      <option value="video">Vídeo (/advideos)</option>
+                    </select>
+                  </label>
+                  <EditableField
+                    label="URL pública da imagem ou vídeo do criativo"
+                    value={form.mediaUrl}
+                    placeholder="https://..."
+                    onChange={setField('mediaUrl')}
+                    className="xl:col-span-2"
+                  />
+                </div>
 
-          <BuilderCard
-            title="Anúncio"
-            badge={<PendingBadge code="B21" />}
-            description={`${adPending.clientMessage} Os textos abaixo alimentam a prévia ao lado.`}
-          >
-            <div className="grid gap-4 xl:grid-cols-2">
-              <EditableField
-                label="Título do anúncio"
-                value={form.adHeadline}
-                placeholder="Ex.: Quanto o atendimento lento custa para você?"
-                onChange={setField('adHeadline')}
-                className="xl:col-span-2"
-              />
-              <EditableField
-                label="Texto do anúncio"
-                value={form.adText}
-                placeholder="Ex.: Receba um diagnóstico rápido com plano de ação."
-                onChange={setField('adText')}
-              />
-              <EditableField
-                label="Chamada para ação (botão)"
-                value={form.adCta}
-                placeholder="Ex.: Solicitar diagnóstico"
-                onChange={setField('adCta')}
-              />
-            </div>
-          </BuilderCard>
+                <label className="flex items-center gap-2 rounded-lg border border-yx-blue/30 bg-yx-blue-soft/30 p-3 text-xs text-yx-fg">
+                  <input
+                    type="checkbox"
+                    checked={form.advantagePlusCreative}
+                    onChange={e => setField('advantagePlusCreative')(e.target.checked)}
+                  />
+                  <span>Ativar <strong>Advantage+ Creative</strong> (otimizações nativas de criativo via Marketing API v25)</span>
+                </label>
+              </div>
+            </BuilderCard>
+          ) : null}
 
-          <BuilderCard title="Estrutura da campanha" bodyClassName="p-0">
-            <ResponsiveTable<StructureItem>
-              caption="Estrutura da campanha"
-              rows={structure}
-              getRowKey={row => row.level}
-              columns={[
-                {
-                  key: 'level',
-                  header: 'Nível',
-                  render: row => (
-                    <span className="inline-flex items-center gap-2 font-semibold text-yx-fg">
-                      <row.icon aria-hidden="true" className="h-4 w-4 text-yx-blue" />
-                      {row.level}
-                    </span>
-                  ),
-                },
-                { key: 'name', header: 'Nome', render: row => <span className="font-medium text-yx-fg">{row.name}</span> },
-                { key: 'role', header: 'Papel', render: row => <span className="text-yx-fg-2">{row.role}</span> },
-                {
-                  key: 'status',
-                  header: 'Status',
-                  render: row => <StatusChip variant={row.filled ? 'ok' : 'neutral'}>{row.filled ? 'Preenchido' : 'A preencher'}</StatusChip>,
-                },
-              ]}
-            />
-          </BuilderCard>
+          {activeStep === 'tracking' ? (
+            <BuilderCard title="5. Rastreamento (Pixel, Destino e UTM)" description="Configure o Pixel/Dataset, o destino da conversão e os parâmetros UTM para atribuição no CRM.">
+              <div className="space-y-4">
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <label className="block text-xs font-medium text-yx-fg-2">
+                    Destino da campanha
+                    <select
+                      value={form.destinationType}
+                      onChange={e => setField('destinationType')(e.target.value as CampaignFormState['destinationType'])}
+                      className="mt-1 w-full rounded-lg border border-yx-line-strong bg-yx-surface px-3 py-2 text-sm text-yx-fg"
+                    >
+                      <option value="landing_page">Landing Page / Site</option>
+                      <option value="whatsapp">Click-to-WhatsApp</option>
+                      <option value="lead_form">Formulário Instantâneo Meta</option>
+                    </select>
+                  </label>
+                  <EditableField
+                    label="ID do Meta Pixel / Dataset"
+                    value={form.pixelId}
+                    placeholder={selectedMetaAdConnection?.defaultPixelId || 'Ex.: 123456789012345'}
+                    onChange={setField('pixelId')}
+                  />
+                  <EditableField
+                    label="URL de destino (Landing Page)"
+                    value={form.landingPageUrl}
+                    placeholder="https://yux.com.br/diagnostico"
+                    onChange={setField('landingPageUrl')}
+                    className="xl:col-span-2"
+                  />
+                  <EditableField
+                    label="UTM da campanha (utm_campaign)"
+                    value={form.utmCampaign}
+                    placeholder="Ex.: diagnostico_48h"
+                    onChange={setField('utmCampaign')}
+                    className="xl:col-span-2"
+                  />
+                </div>
+              </div>
+            </BuilderCard>
+          ) : null}
 
-          <section className="grid gap-4 lg:grid-cols-2">
-            <ConfigTile
-              icon={Gauge}
-              label="Orçamento"
-              value={dailyBudget > 0 ? `R$ ${form.dailyBudget.trim()}/dia` : 'Não definido'}
-              detail={totalBudget > 0 ? `Total R$ ${form.totalBudget.trim()}` : 'Sem orçamento total'}
-            />
-            <ConfigTile
-              icon={Link2}
-              label="UTM"
-              value={form.utmCampaign.trim() || 'Não definida'}
-              detail="Identifica a campanha no CRM"
-            />
-          </section>
+          {activeStep === 'review' ? (
+            <>
+              <BuilderCard title="6. Revisão final e estrutura da campanha" bodyClassName="p-0">
+                <ResponsiveTable<StructureItem>
+                  caption="Estrutura da campanha"
+                  rows={structure}
+                  getRowKey={row => row.level}
+                  columns={[
+                    {
+                      key: 'level',
+                      header: 'Nível',
+                      render: row => (
+                        <span className="inline-flex items-center gap-2 font-semibold text-yx-fg">
+                          <row.icon aria-hidden="true" className="h-4 w-4 text-yx-blue" />
+                          {row.level}
+                        </span>
+                      ),
+                    },
+                    { key: 'name', header: 'Nome', render: row => <span className="font-medium text-yx-fg">{row.name}</span> },
+                    { key: 'role', header: 'Papel', render: row => <span className="text-yx-fg-2">{row.role}</span> },
+                    {
+                      key: 'status',
+                      header: 'Status',
+                      render: row => <StatusChip variant={row.filled ? 'ok' : 'neutral'}>{row.filled ? 'Preenchido' : 'A preencher'}</StatusChip>,
+                    },
+                  ]}
+                />
+              </BuilderCard>
+
+              <section className="grid gap-4 lg:grid-cols-2">
+                <ConfigTile
+                  icon={Gauge}
+                  label="Orçamento"
+                  value={dailyBudget > 0 ? `R$ ${form.dailyBudget.trim()}/dia` : 'Não definido'}
+                  detail={totalBudget > 0 ? `Total R$ ${form.totalBudget.trim()}` : 'Sempre criada PAUSADA na Meta'}
+                />
+                <ConfigTile
+                  icon={Link2}
+                  label="Rastreamento"
+                  value={form.utmCampaign.trim() || 'UTM automática'}
+                  detail={form.pixelId ? `Pixel ${form.pixelId} · Advantage+ ${form.advantagePlusCreative ? 'ON' : 'OFF'}` : 'Sem Pixel selecionado'}
+                />
+              </section>
+            </>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              disabled={stepIndex <= 0}
+              onClick={() => goToRelativeStep(-1)}
+              className={portalButtonClasses('ghost')}
+            >
+              <ArrowLeft className="h-4 w-4" /> Etapa anterior
+            </button>
+            {stepIndex < STEP_ORDER.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => goToRelativeStep(1)}
+                className={portalButtonClasses('primary')}
+              >
+                Próxima etapa <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <aside className="space-y-4 self-start rounded-[10px] border border-yx-line bg-yx-surface-2 p-4">
@@ -502,44 +743,25 @@ export function MetaCampaignBuilder({
             ))}
           </ul>
 
-          <section className={cn(cardClasses, 'overflow-hidden')}>
-            <div className="border-b border-yx-line px-4 py-3">
-              <p className={eyebrowClasses}>Prévia do anúncio</p>
-            </div>
-            <div className="p-4">
-              <div className="rounded-lg border border-yx-line bg-yx-surface p-3">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-yx-surface-2 text-xs font-bold text-yx-fg-2">A</span>
-                  <div>
-                    <p className="text-xs font-semibold text-yx-fg">Página do anunciante</p>
-                    <p className="text-xs text-yx-fg-3">Patrocinado</p>
-                  </div>
-                </div>
-                <div className="mt-3 overflow-hidden rounded-lg bg-ink-800">
-                  <div className="aspect-[4/3] bg-gradient-to-br from-ink-800 to-ink-600 p-4 text-white">
-                    <p className={cn('max-w-[220px] text-lg font-bold leading-tight', !form.adHeadline.trim() && 'text-white/60')}>
-                      {form.adHeadline.trim() || 'Título do anúncio'}
-                    </p>
-                  </div>
-                </div>
-                <p className={cn('mt-3 text-xs leading-5', form.adText.trim() ? 'text-yx-fg-2' : 'text-yx-fg-3')}>
-                  {form.adText.trim() || 'O texto do anúncio aparece aqui.'}
-                </p>
-                <div
-                  className={cn(
-                    'mt-3 flex h-10 w-full items-center justify-center rounded-lg bg-yx-surface-2 text-xs font-semibold',
-                    form.adCta.trim() ? 'text-yx-fg' : 'text-yx-fg-3',
-                  )}
-                >
-                  {form.adCta.trim() || 'Chamada para ação'}
-                </div>
-              </div>
-            </div>
-          </section>
+          <SocialPostPreviewSimulator
+            mode="ad"
+            profileName={linkedPage?.name || selectedMetaAdConnection?.name || 'Página do anunciante'}
+            profileHandle={linkedInstagram?.username || 'suaempresa'}
+            profileAvatarUrl={linkedPage?.avatarUrl || linkedInstagram?.avatarUrl || null}
+            format={form.mediaType === 'video' ? 'reels' : 'feed_image'}
+            caption={form.adText.trim() || 'O texto principal do anúncio aparece aqui.'}
+            mediaAssets={form.mediaUrl.trim() ? [{ url: form.mediaUrl.trim(), mediaType: form.mediaType }] : []}
+            adHeadline={form.adHeadline.trim() || 'Título do anúncio'}
+            adDescription={form.offer.trim() || 'Oferta comercial'}
+            adCtaLabel={form.adCta.trim() || 'Saiba mais'}
+            defaultSurface="ig_feed"
+          />
 
           <section className={cn(cardClasses, 'p-4')}>
-            <p className={eyebrowClasses}>Estimativa de resultado</p>
-            <p className="mt-3 text-xs leading-5 text-yx-fg-2">Estimativa disponível após a revisão da YUX.</p>
+            <p className={eyebrowClasses}>Resumo financeiro</p>
+            <p className="mt-2 text-xs leading-5 text-yx-fg-2">
+              Toda campanha é enviada à Meta em status <strong>PAUSED</strong> e só inicia gasto após aprovação ou autorização de autonomia.
+            </p>
             <div className="mt-3 grid grid-cols-1 gap-2 text-center">
               <MiniMetric label="Orçamento diário" value={dailyBudget > 0 ? `R$ ${form.dailyBudget.trim()}/dia` : 'Não definido'} />
             </div>
@@ -618,7 +840,7 @@ function EditableField({
   value: string
   onChange: (value: string) => void
   placeholder?: string
-  inputMode?: 'text' | 'decimal'
+  inputMode?: 'text' | 'decimal' | 'numeric'
   className?: string
 }) {
   return (
@@ -691,11 +913,4 @@ function toAmount(value: string) {
 
 function objectiveLabel(objective: CampaignObjectiveOption) {
   return objectiveCards.find(card => card.key === objective)?.label || 'Leads'
-}
-
-function mapObjective(objective: CampaignObjectiveOption): CreateCampaignDraftInput['objective'] {
-  if (objective === 'conversions') return 'conversions'
-  if (objective === 'traffic') return 'traffic'
-  if (objective === 'awareness') return 'awareness'
-  return 'lead_generation'
 }

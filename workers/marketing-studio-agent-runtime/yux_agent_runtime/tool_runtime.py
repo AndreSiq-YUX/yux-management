@@ -43,6 +43,8 @@ class ReadOnlyToolRuntime:
         "inspect_crm_diagnostics",
         "inspect_campaigns_metrics",
         "inspect_workspace_assets",
+        "inspect_social_metrics",
+        "inspect_marketing_autonomy_policy",
         "search_strategy_doctrine",
         "read_strategy_source_passage",
         "search_company_knowledge",
@@ -102,6 +104,37 @@ class ReadOnlyToolRuntime:
                 "function": {
                     "name": "inspect_workspace_assets",
                     "description": "Consulta módulos habilitados no contrato, conexões de canais/anúncios, landing pages, formulários, templates de e-mail, sequências, automações e conteúdos recentes do Marketing Studio.",
+                    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                },
+            })
+
+        if "inspect_social_metrics" in allowed and ctx.organization_id and callable(getattr(self.store, "inspect_social_metrics", None)):
+            schemas.append({
+                "type": "function",
+                "function": {
+                    "name": "inspect_social_metrics",
+                    "description": "Consulta métricas orgânicas v25 (visualizações, alcance, engajamento, salvamentos, seguidores), perfis Facebook/Instagram conectados, ranking de posts e melhores dias/horários da conta (somente leitura, sem PII).",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "days": {
+                                "type": "integer",
+                                "minimum": 7,
+                                "maximum": 90,
+                                "description": "Janela de análise em dias (7 a 90; padrão 30).",
+                            }
+                        },
+                        "additionalProperties": False,
+                    },
+                },
+            })
+
+        if "inspect_marketing_autonomy_policy" in allowed and ctx.organization_id and callable(getattr(self.store, "inspect_marketing_autonomy_policy", None)):
+            schemas.append({
+                "type": "function",
+                "function": {
+                    "name": "inspect_marketing_autonomy_policy",
+                    "description": "Consulta o nível de autonomia autorizado pelo cliente (L0 a L4), matriz granular de permissões (orgânico e Meta Ads), tetos financeiros/editoriais, brand guardrails, Kill Switch e contas Meta Ads conectadas.",
                     "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
                 },
             })
@@ -209,6 +242,14 @@ class ReadOnlyToolRuntime:
 
         if name == "inspect_workspace_assets":
             return self.store.inspect_workspace_assets(ctx.organization_id, ctx.contract_id)
+
+        if name == "inspect_social_metrics":
+            raw_days = args.get("days")
+            days = int(raw_days) if isinstance(raw_days, int) and 7 <= raw_days <= 90 else 30
+            return self.store.inspect_social_metrics(ctx.organization_id, ctx.contract_id, days)
+
+        if name == "inspect_marketing_autonomy_policy":
+            return self.store.inspect_marketing_autonomy_policy(ctx.organization_id, ctx.contract_id)
 
         if name == "search_strategy_doctrine":
             query = str(args.get("query") or "").strip()[:500]

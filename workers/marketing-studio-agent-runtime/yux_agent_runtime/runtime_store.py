@@ -253,6 +253,37 @@ class InMemoryAgentRuntimeStore:
         rows = self.tables.get("_inspect_workspace_assets", [])
         return dict(rows[0]) if rows else {"organization_id": organization_id, "landing_pages": [], "automations": []}
 
+    def inspect_social_metrics(self, organization_id: str, contract_id: str | None = None, days: int = 30) -> dict[str, Any]:
+        rows = self.tables.get("_inspect_social_metrics", [])
+        return dict(rows[0]) if rows else {
+            "organizationId": organization_id,
+            "connectedProfiles": [],
+            "kpis": {"days": days, "views": 0, "reach": 0, "accountsEngaged": 0, "totalInteractions": 0, "followers": 0, "followsDelta": 0},
+            "topPosts": [],
+            "bestSlots": [],
+            "bestSlotsMeta": {
+                "totalMeasuredPosts": 0,
+                "minTotalPostsRequired": 10,
+                "minPostsPerSlotRequired": 3,
+                "hasSufficientSample": False,
+            },
+        }
+
+    def inspect_marketing_autonomy_policy(self, organization_id: str, contract_id: str | None = None) -> dict[str, Any]:
+        rows = self.tables.get("_inspect_marketing_autonomy_policy", [])
+        return dict(rows[0]) if rows else {
+            "organizationId": organization_id,
+            "organizationKillSwitchActive": False,
+            "autonomyPreset": "L2",
+            "capabilityMatrix": {},
+            "financialGuardrails": {},
+            "editorialGuardrails": {},
+            "brandGuardrails": {},
+            "circuitBreakers": {},
+            "accountOverrides": [],
+            "connectedMetaAdsAccounts": [],
+        }
+
     def read_strategy_passage(self, card_id: str, organization_id: str | None, profile_key: str, audience: str) -> dict[str, Any] | None:
         cards = self.tables.get("yux_strategy_concept_cards", [])
         card = next((c for c in cards if str(c.get("id")) == str(card_id)), None)
@@ -911,7 +942,19 @@ class PostgresAgentRuntimeStore:
 
     def inspect_workspace_assets(self, organization_id: str, contract_id: str | None = None) -> dict[str, Any]:
         with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
-            cursor.execute("SELECT private.runtime_inspect_workspace_assets_v1(%s) AS payload", [organization_id])
+            cursor.execute("SELECT private.runtime_inspect_workspace_assets_v1(%s, %s) AS payload", [organization_id, contract_id])
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}
+
+    def inspect_social_metrics(self, organization_id: str, contract_id: str | None = None, days: int = 30) -> dict[str, Any]:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute("SELECT private.runtime_inspect_social_metrics_v1(%s, %s, %s) AS payload", [organization_id, contract_id, days])
+            row = cursor.fetchone()
+            return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}
+
+    def inspect_marketing_autonomy_policy(self, organization_id: str, contract_id: str | None = None) -> dict[str, Any]:
+        with self._connection() as connection, connection.cursor(row_factory=self._row_factory()) as cursor:
+            cursor.execute("SELECT private.runtime_inspect_marketing_autonomy_policy_v1(%s, %s) AS payload", [organization_id, contract_id])
             row = cursor.fetchone()
             return dict(row["payload"]) if row and isinstance(row.get("payload"), dict) else {}
 

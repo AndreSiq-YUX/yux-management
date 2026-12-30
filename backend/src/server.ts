@@ -28,6 +28,10 @@ import { registerHealthRoutes } from './modules/health/routes.js'
 import { registerLandingPageRoutes } from './modules/landing-pages/routes.js'
 import { registerPublicLeadFormRoutes } from './modules/lead-forms/routes.js'
 import { registerMarketingStudioRoutes } from './modules/marketing-studio/routes.js'
+import { registerMarketingAutonomyRoutes } from './modules/marketing-autonomy/routes.js'
+import { registerMetaAdsRoutes } from './modules/meta-ads/routes.js'
+import { registerMetaMarketingRoutes } from './modules/meta-marketing/routes.js'
+import { registerSocialOrganicRoutes } from './modules/social-organic/routes.js'
 import { registerOmnichannelRoutes } from './modules/omnichannel/routes.js'
 import { registerPlatformRoutes } from './modules/platform/routes.js'
 import { registerProposalRoutes, registerPublicProposalRoutes } from './modules/proposals/routes.js'
@@ -130,6 +134,10 @@ export async function buildServer(env: AppEnv = loadEnv(), options: BuildServerO
   await app.register(registerFinanceRoutes, { prefix: '/api/finance' })
   await app.register(registerReportRoutes, { prefix: '/api/reports' })
   await app.register(registerMarketingStudioRoutes, { prefix: '/api/marketing-studio' })
+  await app.register(registerMarketingAutonomyRoutes, { prefix: '/api/marketing-autonomy' })
+  await app.register(registerMetaAdsRoutes, { prefix: '/api/meta-ads' })
+  await app.register(registerMetaMarketingRoutes, { prefix: '/api/meta-marketing' })
+  await app.register(registerSocialOrganicRoutes, { prefix: '/api/social-organic' })
   await app.register(registerStrategyEngineRoutes, { prefix: '/api/strategy-engine' })
   await app.register(registerAiAssistantRoutes, { prefix: '/api/ai-assistant' })
   await app.register(registerActionEngineRoutes, { prefix: '/api/action-engine' })

@@ -19,6 +19,8 @@ import {
   campaignBudgetDecreaseBounded, campaignBudgetIncrease, campaignOptimizationEvaluate,
   marketingCreativeOptimizationDraft,
 } from './campaign-optimization.js'
+import { campaignExtendedCapabilities } from './campaigns-extended.js'
+import { socialOrganicCapabilities } from './social.js'
 
 export function createActionEngineCapabilityRegistry(): CapabilityRegistry {
   const registry=new CapabilityRegistry()
@@ -70,5 +72,7 @@ export function createActionEngineCapabilityRegistry(): CapabilityRegistry {
     .register(whatsappTemplateQueue)
     .register(automationFlowExecute)
   for(const capability of radarCapabilities)registry.register(capability)
+  for(const capability of campaignExtendedCapabilities)registry.register(capability)
+  for(const capability of socialOrganicCapabilities)registry.register(capability)
   return registry
 }

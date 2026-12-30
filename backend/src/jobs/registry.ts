@@ -24,6 +24,12 @@ import { handleKnowledgeIndexing, handleWebsiteOnboarding } from './handlers/com
 import { handleDomainEventDelivery, handleDomainEventDispatch } from './handlers/domain-events.js'
 import { handleEmailSend } from './handlers/email.js'
 import { refreshExpiringGoogleTokens } from './handlers/google-token-refresh.js'
+import { monitorMetaTokens } from '../modules/meta-marketing/service.js'
+import {
+  dispatchDueSocialPosts,
+  executeScheduledSocialPost,
+  syncSocialOrganicInsights,
+} from '../modules/social-organic/service.js'
 import { purgeExpiredTraces,reconcileRadarCaptureOutbox } from './handlers/maintenance.js'
 import { handleInboundMessage, handleOutboundMessage } from './handlers/omnichannel.js'
 import { handleProposalConversion } from './handlers/proposals.js'
@@ -193,6 +199,20 @@ export const jobRegistry = {
   'maintenance.purgeExpiredTraces': registered('maintenance', 180_000, ({ pool }) => purgeExpiredTraces(pool)),
   'crm.priorityRecalculate': registered('maintenance',120_000,({pool})=>runPriorityRecalculation(pool),z.object({window:z.number().int().nonnegative()})),
   'maintenance.refreshGoogleTokens': registered('maintenance', 180_000, ({ pool, env }) => refreshExpiringGoogleTokens(pool, env)),
+  'maintenance.monitorMetaTokens': registered('maintenance', 180_000, ({ pool, env }) => monitorMetaTokens(pool, env)),
+  'social.dispatchScheduled': registered('maintenance', 60_000, ({ pool, env, queue }) => dispatchDueSocialPosts(pool, env, queue)),
+  'social.publishPost': registered(
+    'external',
+    180_000,
+    ({ pool, env, signal }, data) => executeScheduledSocialPost(pool, env, {
+      organizationId: String(data.organizationId),
+      publishingRunId: String(data.publishingRunId),
+      calendarItemId: String(data.calendarItemId),
+      fetcher: fetchWithSignal(signal),
+    }),
+    z.object({ organizationId: uuid, publishingRunId: uuid, calendarItemId: uuid }),
+  ),
+  'social.syncInsights': registered('maintenance', 180_000, ({ pool, env, signal }) => syncSocialOrganicInsights(pool, env, { fetcher: fetchWithSignal(signal) })),
   'maintenance.reconcileRadarCaptures': registered('maintenance',60_000,({pool,queue},data)=>reconcileRadarCaptureOutbox(pool,queue,Number(data.window)),z.object({window:z.number().int().nonnegative()})),
 } satisfies Record<JobName, JobRegistration>
 

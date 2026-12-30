@@ -47,6 +47,8 @@ import { channelLabel } from '@/components/marketing-studio/editorialCalendar'
 import { useMediaQuery } from '@/components/marketing-studio/useMediaQuery'
 import { usePortalWorkspacePath } from '@/hooks/usePortalWorkspacePath'
 import { usePortalMarketingContext } from '@/hooks/usePortalMarketingContext'
+import { SocialInsightsPanel } from '@/components/social-organic/SocialInsightsPanel'
+import { SocialPostComposerModal } from '@/components/social-organic/SocialPostComposerModal'
 import { formatPortalDate, statusLabel } from '@/lib/client-portal/portalDisplay'
 import { cn } from '@/lib/utils'
 import { marketingStudioService } from '@/services/marketingStudioService'
@@ -138,7 +140,10 @@ export function PortalOrganicContentPage() {
     reload,
   } = usePortalMarketingContext({ resources: ['contents', 'campaigns', 'creativeSuggestions', 'reviews', 'calendarItems'] })
   const isDesktop = useMediaQuery(DESKTOP_QUERY, true)
+  const activeContract = usePlatformStore(state => state.activeContract)
   const [view, setView] = useState<LibraryView>('gallery')
+  const [showOrganicInsights, setShowOrganicInsights] = useState(false)
+  const [composerOpen, setComposerOpen] = useState(false)
   const [activeType, setActiveType] = useState('Todos')
   const [query, setQuery] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
@@ -298,6 +303,25 @@ export function PortalOrganicContentPage() {
       description="Revise e aprove o que foi produzido: criativos, copies, posts e anúncios. Para criar ou editar, use o Marketing Studio; para saber quando sai, veja o Calendário editorial."
       primaryAction={
         <>
+          {activeContract ? (
+            <button
+              type="button"
+              onClick={() => setComposerOpen(true)}
+              className={portalButtonClasses('primary')}
+            >
+              <Plus aria-hidden="true" />
+              Criar / Simular Post
+            </button>
+          ) : null}
+          {activeContract ? (
+            <button
+              type="button"
+              onClick={() => setShowOrganicInsights(v => !v)}
+              className={portalButtonClasses('ghost')}
+            >
+              {showOrganicInsights ? 'Ver biblioteca' : 'Desempenho orgânico'}
+            </button>
+          ) : null}
           <Link to={portalPath('/portal/marketing/studio')} className={portalButtonClasses('ghost')}>
             <Plus aria-hidden="true" />
             Novo conteúdo
@@ -316,9 +340,23 @@ export function PortalOrganicContentPage() {
       related={[
         { label: 'Marketing Studio', href: '/portal/marketing/studio' },
         { label: 'Calendário editorial', href: '/portal/marketing/calendario' },
+        { label: 'Autonomia IA', href: '/portal/marketing/autonomia' },
         { label: 'Criativos e inspirações', href: '/portal/marketing/criativos' },
       ]}
     >
+      {showOrganicInsights && activeContract ? (
+        <div className="mb-5">
+          <SocialInsightsPanel contractId={activeContract.id} />
+        </div>
+      ) : null}
+      {activeContract ? (
+        <SocialPostComposerModal
+          open={composerOpen}
+          contractId={activeContract.id}
+          onClose={() => setComposerOpen(false)}
+          onSaved={() => void reload()}
+        />
+      ) : null}
       <section aria-label="Buscar e filtrar conteúdos" className={toolbarCardClasses}>
         <div className="flex flex-col gap-3 border-b border-yx-line p-3.5 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="relative min-w-0 flex-1">

@@ -60,6 +60,10 @@ export const JOB_NAMES = [
   'maintenance.purgeExpiredTraces',
   'crm.priorityRecalculate',
   'maintenance.refreshGoogleTokens',
+  'maintenance.monitorMetaTokens',
+  'social.dispatchScheduled',
+  'social.publishPost',
+  'social.syncInsights',
   'maintenance.reconcileRadarCaptures',
 ] as const
 

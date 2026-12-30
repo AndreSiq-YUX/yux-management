@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Megaphone, MessageCircle, PlugZap, Send } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PortalPage } from '@/components/client-portal/PortalPage'
+import { MetaMarketingConnectionsPanel } from '@/components/integrations/MetaMarketingConnectionsPanel'
 import { EmptyState, ErrorState, SkeletonCard, StatusChip, portalButtonClasses, type StatusChipVariant } from '@/components/portal-ui'
 import { usePortalMarketingContext } from '@/hooks/usePortalMarketingContext'
 import { usePortalWorkspacePath } from '@/hooks/usePortalWorkspacePath'
@@ -66,11 +67,13 @@ function ConnectionCard({ icon: Icon, name, kind, status, detail, href, linkLabe
 
 export function PortalCompanyIntegrationsPage() {
   const enabledModuleKeys = usePlatformStore(state => state.enabledModuleKeys)
+  const activeContract = usePlatformStore(state => state.activeContract)
   const {
     loading,
     error,
     campaigns,
     publishingConnections,
+    reload,
   } = usePortalMarketingContext({ resources: ['campaigns', 'publishingConnections'] })
 
   const connectedPublishing = publishingConnections.filter(connection => connection.status === 'connected')
@@ -96,8 +99,19 @@ export function PortalCompanyIntegrationsPage() {
         ...(hasChannels ? [{ label: 'Canais de atendimento', href: '/portal/atendimento/canais' }] : []),
         ...(enabledModuleKeys.includes('campaigns') ? [{ label: 'Campanhas', href: '/portal/marketing/campanhas' }] : []),
         ...(enabledModuleKeys.includes('marketing_studio') ? [{ label: 'Marketing Studio', href: '/portal/marketing/studio' }] : []),
+        { label: 'Autonomia dos Agentes IA', href: '/portal/marketing/autonomia' },
       ]}
     >
+      {activeContract ? (
+        <div className="mb-4">
+          <MetaMarketingConnectionsPanel
+            contractId={activeContract.id}
+            returnPath="/portal/empresa/integracoes"
+            onChanged={() => void reload()}
+          />
+        </div>
+      ) : null}
+
       {error ? (
         <ErrorState title="Não foi possível carregar as conexões." description={error} />
       ) : loading ? (
