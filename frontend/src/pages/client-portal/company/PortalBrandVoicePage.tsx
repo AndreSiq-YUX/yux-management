@@ -30,8 +30,7 @@ export function PortalBrandVoicePage() {
     brandProfile,
     knowledgeDocuments,
     productsServices,
-    settings,
-  } = usePortalMarketingContext({ resources: ['brandProfile', 'knowledgeDocuments', 'productsServices', 'settings'] })
+  } = usePortalMarketingContext({ resources: ['brandProfile', 'knowledgeDocuments', 'productsServices'] })
   const [editableProfile, setEditableProfile] = useState<CompanyBrandProfile | null>(null)
   const [brandLoading, setBrandLoading] = useState(false)
   const [brandFailed, setBrandFailed] = useState(false)
@@ -76,20 +75,11 @@ export function PortalBrandVoicePage() {
 
   const displayedProfile = editableProfile || brandProfile
   const avoidCount = new Set([
-    ...(displayedProfile?.forbiddenTopics?.length ? displayedProfile.forbiddenTopics : settings?.forbiddenTopics || []),
+    ...(displayedProfile?.forbiddenTopics || []),
     ...(displayedProfile?.vocabularyDont || []),
   ]).size
   const colorCount = displayedProfile?.visualIdentity?.colors?.filter(color => color.trim()).length ?? 0
-  const readinessProfile = displayedProfile || (settings ? {
-    toneOfVoice: settings.toneOfVoice || '',
-    persona: settings.persona || '',
-    brandVoiceSummary: settings.toneOfVoice || '',
-    forbiddenTopics: settings.forbiddenTopics || [],
-    priorityTopics: settings.priorityTopics || [],
-    visualGuidelines: settings.visualPreferences,
-    status: 'active' as const,
-  } : null)
-  const readiness = summarizeBrandReadiness(readinessProfile, knowledgeDocuments, productsServices)
+  const readiness = summarizeBrandReadiness(displayedProfile, knowledgeDocuments, productsServices)
 
   return (
     <PortalPage

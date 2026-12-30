@@ -188,10 +188,20 @@ def test_specialist_preview_reuses_live_requests_without_generating_artifacts(pa
                if stage["providerFingerprint"] != earlier["providerFingerprint"]]
     assert altered == [target]
     specialist.generate(value)
+    completed = []
     for stage, call in zip(stages, client.calls, strict=True):
-        assert stage["request"] == {key: item for key, item in call.items() if key != "session_id"}
-        assert stage["providerPayload"]["messages"] == call["messages"]
+        # The results of earlier specialists are the only part a preview cannot know.
+        live = {key: item for key, item in call.items() if key != "session_id"}
+        system, user = live["messages"]
+        envelope = json.loads(user["content"])
+        assert {f"{stage['stage'].split('.')[0]}.{node}" for node in envelope["previousResults"]} == set(completed)
+        assert stage["awaitsResults"] == completed
+        envelope["previousResults"] = {}
+        live["messages"] = [system, {**user, "content": json.dumps(envelope, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}]
+        assert stage["request"] == live
+        assert stage["providerPayload"]["messages"] == live["messages"]
         assert stage["sources"][0]["id"] == "source-1"
+        completed.append(stage["stage"])
 
 
 def test_planning_adjustments_do_not_change_radar_requests():

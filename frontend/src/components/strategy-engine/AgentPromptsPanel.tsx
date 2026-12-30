@@ -51,6 +51,7 @@ type StagePreview = {
   }
   selectedPacks?: string[]
   conditional?: boolean
+  awaitsResults?: string[]
   unavailableRoute?: boolean
   policyTools: string[]
   sources: Array<{ kind: string; id: string; version?: string | number | null; scope?: 'contract' | 'organization' | 'methodology' }>
@@ -614,6 +615,7 @@ function SimulationResult({ title, simulation }: { title: string; simulation: Si
           <summary className="cursor-pointer text-sm font-semibold">{stage.stage} · {stage.providerPayload?.model ?? stage.request.model}</summary>
           <div className="mt-3 space-y-3 text-sm">
             {stage.conditional && <p>Esta etapa depende de um plano válido do supervisor.</p>}
+            {Boolean(stage.awaitsResults?.length) && <p>Na execução, também recebe o resultado das etapas anteriores, que não aparece nesta simulação.</p>}
             {stage.unavailableRoute && <p role="status" className="text-amber-800">Rota indisponível nesta configuração.</p>}
             <p>Perfil {stage.profile} · rota {stage.route} · versão global {stage.versions.global} · perfil {stage.versions.profile}</p>
             {stage.versions.organization && <p>Versão da subconta {stage.versions.organization}</p>}

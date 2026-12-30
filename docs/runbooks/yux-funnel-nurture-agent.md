@@ -10,6 +10,14 @@
 - O Action Engine é dono da intenção. A automação publicada é um subprocesso da Mission e respeita consentimento, suppression, limites, pause/cancel e ownership.
 - Funil, templates, sequência e fluxo são mission-linked. Hash divergente exige nova revisão; e-mail já enviado nunca é descrito como reversível.
 
+## Marca, encadeamento e skills
+
+- **Marca:** o Harness recebe o perfil da organização e a marca **ativa do contrato da missão**, cadastrados em Empresa. Marca em rascunho ou de outro contrato não é usada. Sem contrato, só o perfil é enviado.
+- **Registro:** o snapshot guarda `company_profile`, `brand_rules` e `brand_provenance` (identificador e data de cada fonte). Alterar a marca muda o `contextHash`.
+- **Encadeamento:** CRM → redação → automação → revisão de marca. Cada etapa recebe em `previousResults` o trabalho validado das anteriores, e o revisor lê os três e-mails.
+- **Bloqueio:** termos de `vocabulary_dont` são comparados como expressão inteira em assunto, prévia e corpo. Um termo encontrado encerra o planejamento com `funnel_nurture_forbidden_brand_term`, mesmo que o revisor tenha aprovado. Temas proibidos e normas dependem do revisor e da aprovação humana.
+- **Skills:** `funnel-and-nurture-design` orienta CRM e automação; `direct-response-copywriting` orienta a redação. Só versões publicadas valem, e o trace registra chave e versão.
+
 ## Pré-requisitos de rollout
 
 1. Aplicar migrations até `0139_funnel_nurture_rollout.sql`.

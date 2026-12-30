@@ -551,9 +551,14 @@ export function MarketingStudioWorkspace({
               <BookOpen className="h-4 w-4" />
               Voz da marca
             </div>
-            <p className="text-slate-700">{brandProfile?.brandVoiceSummary || settings?.toneOfVoice || 'Perfil de marca ainda nao configurado.'}</p>
-            <p className="mt-2 text-xs text-slate-500">Tom: {brandProfile?.toneOfVoice || settings?.toneOfVoice || 'nao definido'}</p>
-            <p className="text-xs text-slate-500">Persona: {brandProfile?.persona || settings?.persona || 'nao definida'}</p>
+            <p className="text-slate-700">{brandProfile?.brandVoiceSummary || 'Perfil de marca ainda não configurado em Empresa.'}</p>
+            <p className="mt-2 text-xs text-slate-500">Tom: {brandProfile?.toneOfVoice || 'não definido'}</p>
+            <p className="text-xs text-slate-500">Persona: {brandProfile?.persona || 'não definida'}</p>
+            {!brandProfile && (settings?.toneOfVoice || settings?.persona) && (
+              <p className="mt-2 text-xs text-amber-800">
+                Valores antigos do Estúdio, não usados pela IA: {[settings.toneOfVoice, settings.persona].filter(Boolean).join(' · ')}. Cadastre a marca em Empresa.
+              </p>
+            )}
             {brandProfile?.complianceNotes && <p className="mt-2 text-xs text-slate-500">Compliance: {brandProfile.complianceNotes}</p>}
           </article>
 

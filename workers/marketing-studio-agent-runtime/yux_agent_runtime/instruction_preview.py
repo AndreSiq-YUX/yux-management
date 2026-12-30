@@ -203,7 +203,8 @@ def preview_mission_supervisor(supervisor: MissionSupervisor, value: dict[str, A
         except (FunnelNurtureClarificationRequired, CampaignLaunchClarificationRequired) as error:
             preview["missingSpecialistInputs"] = {"workflow": workflow, "fields": error.question_keys}
             break
-        for node, _ in specialist.NODES:
+        nodes = [node for node, _ in specialist.NODES]
+        for position, node in enumerate(nodes):
             stage_key = f"{workflow}.{node}"
             request = specialist.prepare_request(node, value)
             wire = {key: item for key, item in request.items() if key != "session_id"}
@@ -220,6 +221,8 @@ def preview_mission_supervisor(supervisor: MissionSupervisor, value: dict[str, A
                 "policyTools": [],
                 "sources": sources,
                 "conditional": True,
+                # Their results only exist when the plan runs, so previousResults is empty here.
+                "awaitsResults": [f"{workflow}.{earlier}" for earlier in nodes[:position]],
             }
             preview["requests"].append(specialist_stage)
             try:

@@ -65,6 +65,8 @@ Essas combinações são **padrões adaptáveis**, não pacotes fixos nem promes
 
 **Strategy Engine.** É a base de metodologia interna da YUX: Strategy Packs, documentos privados, trechos, cartões, playbooks, regras, revisão, publicação e vínculos por perfil/workflow. Seu conteúdo orienta *como pensar* a estratégia; a documentação do produto neste arquivo explica *o que a plataforma oferece*. O livro The Black Book não substitui o catálogo operacional da YUX Hub.
 
+**Uso nas missões.** As missões de campanha e de nutrição recebem o perfil da empresa e a marca ativa do contrato: tom, vocabulário, temas proibidos, normas e identidade visual. Um termo cadastrado como proibido bloqueia anúncios, landing page e e-mails gerados. Empresa é a única fonte: os campos antigos de marca do Marketing Studio não são usados pela IA.
+
 ### 3.2 Radar Comercial e prospecção ativa
 
 **Papel no produto.** O Radar é a porta de entrada para prospecção ativa. Ele deve identificar empresas compatíveis com a oferta do cliente, preservar a fonte, encontrar sinais úteis, propor hipóteses e priorizar revisão. O fluxo comercial continua no CRM, na sequência de contato permitida, no atendimento, na proposta e na mensuração. O Radar **não se resume a empresas recém-abertas**: também há busca por nicho, termo e localização, importação de listas e análise de URLs.

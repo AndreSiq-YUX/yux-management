@@ -170,26 +170,16 @@ export function usePortalMarketingContext(options: PortalMarketingContextOptions
     load()
   }, [load])
 
-  const brandReadinessProfile = state.brandProfile || (state.settings ? {
-    toneOfVoice: state.settings.toneOfVoice || '',
-    persona: state.settings.persona || '',
-    brandVoiceSummary: state.settings.toneOfVoice || '',
-    forbiddenTopics: state.settings.forbiddenTopics || [],
-    priorityTopics: state.settings.priorityTopics || [],
-    visualIdentity: {},
-    visualGuidelines: state.settings.visualPreferences,
-    status: 'active' as const,
-  } : null)
-
+  // Empresa is the only source of brand data: it is what the agents read.
   return {
     activeContract,
     organization,
     loading,
     error,
     reload: load,
-    brandReadiness: summarizeBrandReadiness(brandReadinessProfile, state.knowledgeDocuments, state.productsServices),
-    brandReadinessGaps: listBrandReadinessGaps(brandReadinessProfile, state.knowledgeDocuments, state.productsServices),
-    canGenerateWithBrandContext: canGenerateCampaignWithBrandContext(brandReadinessProfile, state.knowledgeDocuments, state.productsServices),
+    brandReadiness: summarizeBrandReadiness(state.brandProfile, state.knowledgeDocuments, state.productsServices),
+    brandReadinessGaps: listBrandReadinessGaps(state.brandProfile, state.knowledgeDocuments, state.productsServices),
+    canGenerateWithBrandContext: canGenerateCampaignWithBrandContext(state.brandProfile, state.knowledgeDocuments, state.productsServices),
     ...state,
   }
 }

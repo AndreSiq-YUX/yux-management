@@ -144,9 +144,10 @@ def build_mission_supervisor(
     from .funnel_nurture import FunnelNurtureSpecialistWorkflow
     routed_context = {**(context or {}), "record_workflow_attempts": True}
     client = build_routed_client(store, "mission_supervisor", context=routed_context, llm_client=llm_client)
+    skill_service = SkillRuntimeService(store)
     return MissionSupervisor(client, profile,
-        campaign_launch=CampaignLaunchSpecialistWorkflow(build_routed_client(store, "campaign_launch_specialist", context=routed_context, llm_client=llm_client), campaign_profile),
-        funnel_nurture=FunnelNurtureSpecialistWorkflow(build_routed_client(store, "funnel_nurture_specialist", context=routed_context, llm_client=llm_client), funnel_profile))
+        campaign_launch=CampaignLaunchSpecialistWorkflow(build_routed_client(store, "campaign_launch_specialist", context=routed_context, llm_client=llm_client), campaign_profile, skill_service),
+        funnel_nurture=FunnelNurtureSpecialistWorkflow(build_routed_client(store, "funnel_nurture_specialist", context=routed_context, llm_client=llm_client), funnel_profile, skill_service))
 
 
 def _active(records: list[dict[str, Any]]) -> list[dict[str, Any]]:

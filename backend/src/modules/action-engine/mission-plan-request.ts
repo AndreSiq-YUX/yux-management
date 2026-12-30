@@ -192,6 +192,8 @@ export async function buildMissionPlanRequest(
        WHERE organization_id=$1 AND status='connected' ORDER BY updated_at DESC`, [organizationId],
     )
     : { rows: [] }
+  // The snapshot keeps the brand inside the company context; agents receive it once, as brandRules.
+  const { brand_rules: brandRules, brand_provenance: _provenance, ...companyContext } = planningContext.companyContext
   return {
     organization_id: organizationId,
     ...(mission.contractId ? { contract_id: mission.contractId } : {}),
@@ -210,7 +212,8 @@ export async function buildMissionPlanRequest(
     baseline: planningContext.liveState, capabilities: capabilityCatalog,
     limits: mission.budget,
     strategy_context: {
-      companyContext: planningContext.companyContext,
+      companyContext,
+      brandRules: brandRules ?? {},
       strategyItems: planningContext.strategyItems,
       knowledgeItems: planningContext.knowledgeItems,
       learningMemoryItems: planningContext.learningMemoryItems,

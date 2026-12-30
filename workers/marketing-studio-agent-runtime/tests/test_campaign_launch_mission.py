@@ -30,8 +30,8 @@ def responses() -> list[dict]:
     return [
         {"brief": {"name": "Imóveis SP", "objective": "lead_generation", "offer": "Consultoria imobiliária", "platform": "meta", "providerConnectionId": "00000000-0000-4000-8000-000000000001", "dailyBudgetBrl": "50", "totalBudgetBrl": "500", "startsAt": "2026-09-01T00:00:00.000Z", "endsAt": None, "sourceIds": ["source-1"], "funnelArtifactRefs": ["funnel-v1"]}, "audience": {"targeting": {"region": "São Paulo", "intent": "comprar imóvel"}, "exclusions": ["clientes atuais"], "rationale": "ICP publicado", "sourceIds": ["source-1"]}, "sourceIds": ["source-1"], "risks": []},
         {"creativeSet": {"creatives": [{"format": "image", "headline": "Encontre seu próximo imóvel", "body": "Converse com um especialista.", "sourceIds": ["source-1"]}], "sourceIds": ["source-1"]}, "sourceIds": ["source-1"], "risks": []},
-        {"verdict": {"approved": True, "forbiddenTerms": ["lucro garantido"], "findings": [], "sourceIds": ["source-1"]}},
         {"acquisition": {"landingPage": {"name": "Imóveis SP", "slug": "imoveis-sp", "title": "Encontre seu imóvel", "primaryCtaType": "form", "primaryCtaValue": "Quero conversar", "content": {"hero": "Consultoria imobiliária"}}, "leadForm": {"name": "Interesse", "submitLabel": "Enviar", "successMessage": "Recebemos seus dados", "consentCode": "campaign_lead", "consentVersion": "1", "privacyPolicyVersion": "1", "fields": [{"fieldName": "name", "crmFieldKey": "name", "required": True}, {"fieldName": "email", "crmFieldKey": "email", "required": True}]}, "trackingPlan": {"utm_source": "meta", "utm_medium": "paid_social", "utm_campaign": "imoveis_sp", "conversion_event": "lead", "landing_page_url": "https://preview.example.com/imoveis-sp"}, "sourceIds": ["source-1"]}, "measurement": {"primaryMetrics": ["leads", "qualified_leads", "attributed_revenue"], "leadingMetrics": ["impressions", "clicks", "ctr", "landing_conversion"], "attributionPolicyKey": "campaign_last_touch_30d", "attributionPolicyVersion": 1, "sourceIds": ["source-1"]}, "sourceIds": ["source-1"], "risks": []},
+        {"verdict": {"approved": True, "forbiddenTerms": ["lucro garantido"], "findings": [], "sourceIds": ["source-1"]}},
     ]
 
 
@@ -88,7 +88,7 @@ def test_rejects_provider_connection_not_present_in_readiness_snapshot() -> None
 
 
 def test_rejects_missing_tracking_unknown_evidence_and_prohibited_claim() -> None:
-    values = responses(); values[3]["acquisition"]["trackingPlan"].pop("utm_campaign")
+    values = responses(); values[2]["acquisition"]["trackingPlan"].pop("utm_campaign")
     with pytest.raises(CampaignLaunchError, match="measurement_analyst_contract_invalid"):
         workflow(values)[0].generate(request())
     values = responses(); values[1]["creativeSet"]["creatives"][0]["sourceIds"] = ["other-tenant"]

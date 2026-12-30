@@ -12,6 +12,14 @@
 - Intenção de efeito é persistida antes do dispatch. Timeout é `unknown`, nunca uma falha presumida nem autorização para retry cego. Mutation lease dura no máximo 30 segundos e o resource claim usa fencing por `campaign.provider_account/<connectionId>`.
 - Receita e MROI só são conhecidos com tracking e identidade resolvidos. A tela mostra `campaign_last_touch_30d@1` e o hash exato da política de atribuição.
 
+## Marca, encadeamento e skills
+
+- **Marca:** o Harness recebe o perfil da organização e a marca **ativa do contrato da missão**, cadastrados em Empresa. Marca em rascunho ou de outro contrato não é usada. Sem contrato, só o perfil é enviado.
+- **Registro:** o snapshot guarda `company_profile`, `brand_rules` e `brand_provenance` (identificador e data de cada fonte). Alterar a marca muda o `contextHash`.
+- **Encadeamento:** estratégia → redação → página, formulário e medição → revisão de marca. Cada etapa recebe em `previousResults` o trabalho validado das anteriores. O revisor é o último e lê anúncios e landing page.
+- **Bloqueio:** termos de `vocabulary_dont` são comparados como expressão inteira nos anúncios, na landing page e no formulário. Um termo encontrado encerra o planejamento com `campaign_launch_forbidden_claim`, mesmo que o revisor tenha aprovado. Temas proibidos e normas dependem do revisor e da aprovação humana.
+- **Skills:** `paid-acquisition-launch` orienta estratégia e medição; `direct-response-copywriting` orienta a redação. Só versões publicadas valem, e o trace registra chave e versão.
+
 ## Pré-requisitos de rollout
 
 1. Aplicar migrations até `0142_campaign_launch_pack.sql`.
