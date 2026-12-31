@@ -213,6 +213,7 @@ function App() {
               <Route path="marketing/conteudo" element={<PortalOrganicContentPage />} />
               <Route path="marketing/calendario" element={<PortalEditorialCalendarPage />} />
               <Route path="marketing/criativos" element={<PortalCreativeAssetsPage />} />
+              <Route path="marketing/autonomia" element={<PortalMarketingAutonomyPage />} />
 
               <Route path="automacoes/fluxos" element={<PortalAutomationsPage section="Automacoes" />} />
               <Route path="automacoes/templates" element={<PortalAutomationsPage section="Templates" />} />
