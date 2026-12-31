@@ -357,23 +357,13 @@ export async function setOrganizationMarketingKillSwitch(
 ) {
   const cleanReason = input.reason.trim() || (input.enabled ? 'Kill switch acionado pelo cliente' : 'Agentes IA retomados pelo cliente')
 
-  // Deactivate any currently active organization kill switch rows first.
+  // Toggle organization kill switch via tenant-scoped SECURITY DEFINER helper
+  // (0279_fix_marketing_rls_and_grants.sql) so both YUX staff and client org admins
+  // can pause/resume their own organization without modifying action_engine_kill_switches RLS.
   await pool.query(
-    `UPDATE public.action_engine_kill_switches
-     SET enabled = FALSE, deactivated_by = $2, deactivated_at = NOW(), deactivation_reason = $3
-     WHERE organization_id = $1 AND scope = 'organization' AND enabled = TRUE`,
-    [input.organizationId, input.actorUserId, cleanReason],
+    `SELECT private.set_org_marketing_kill_switch_v1($1, $2, $3, $4)`,
+    [input.organizationId, input.actorUserId, input.enabled, cleanReason],
   )
-
-  if (input.enabled) {
-    // Strictly uses existing scope = 'organization' CHECK value in action_engine_kill_switches.
-    await pool.query(
-      `INSERT INTO public.action_engine_kill_switches (
-         organization_id, scope, enabled, reason, activated_by
-       ) VALUES ($1, 'organization', TRUE, $2, $3)`,
-      [input.organizationId, cleanReason, input.actorUserId],
-    )
-  }
 
   await pool.query(
     `INSERT INTO public.marketing_autonomy_audit_log (
