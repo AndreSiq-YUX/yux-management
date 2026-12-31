@@ -248,11 +248,12 @@ export async function upsertMarketingAutonomyProfile(
     `INSERT INTO public.marketing_autonomy_audit_log (
        organization_id, contract_id, actor_user_id, event_type, target_scope,
        target_id, before_state, after_state, reason
-     ) VALUES ($1,$2,$3,'profile_updated','contract',$2::text,$4::jsonb,$5::jsonb,$6)`,
+     ) VALUES ($1,$2,$3,'profile_updated','contract',$4,$5::jsonb,$6::jsonb,$7)`,
     [
       input.organizationId,
       input.contractId,
       input.actorUserId,
+      String(input.contractId),
       JSON.stringify({ preset: before.profile.autonomyPreset, financial: before.profile.financialGuardrails }),
       JSON.stringify({ preset: input.autonomyPreset, financial: financialGuardrails }),
       input.reason?.trim() || `Perfil atualizado para ${input.autonomyPreset}`,
@@ -369,12 +370,13 @@ export async function setOrganizationMarketingKillSwitch(
     `INSERT INTO public.marketing_autonomy_audit_log (
        organization_id, contract_id, actor_user_id, event_type, target_scope,
        target_id, before_state, after_state, reason
-     ) VALUES ($1,$2,$3,$4,'organization',$1::text,'{}'::jsonb,$5::jsonb,$6)`,
+     ) VALUES ($1,$2,$3,$4,'organization',$5,'{}'::jsonb,$6::jsonb,$7)`,
     [
       input.organizationId,
       input.contractId ?? null,
       input.actorUserId,
       input.enabled ? 'organization_kill_switch_activated' : 'organization_kill_switch_deactivated',
+      String(input.organizationId),
       JSON.stringify({ active: input.enabled }),
       cleanReason,
     ],

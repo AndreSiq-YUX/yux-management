@@ -564,13 +564,14 @@ export async function bindMetaMarketingAssets(
       pixels: account.pixels,
     }
 
+    const tokenKind = tokenExpiresAt ? 'user_long_lived' : 'system_user'
     const connRes = await pool.query<{ id: string }>(
       `INSERT INTO public.ad_provider_connections (
          organization_id, client_id, contract_id, provider, name, status,
          provider_account_id, provider_scopes, token_expires_at, reauth_required_at,
          last_health_check_at, default_page_id, default_instagram_actor_id,
          default_pixel_id, token_kind, asset_metadata, protected_error
-       ) VALUES ($1,$2,$3,'meta',$4,'connected',$5,$6,$7,NULL,NOW(),$8,$9,$10,'user_long_lived',$11::jsonb,NULL)
+       ) VALUES ($1,$2,$3,'meta',$4,'connected',$5,$6,$7,NULL,NOW(),$8,$9,$10,$11,$12::jsonb,NULL)
        ON CONFLICT (organization_id, provider, name) DO UPDATE SET
          client_id = EXCLUDED.client_id,
          contract_id = EXCLUDED.contract_id,
@@ -583,7 +584,7 @@ export async function bindMetaMarketingAssets(
          default_page_id = EXCLUDED.default_page_id,
          default_instagram_actor_id = EXCLUDED.default_instagram_actor_id,
          default_pixel_id = EXCLUDED.default_pixel_id,
-         token_kind = 'user_long_lived',
+         token_kind = EXCLUDED.token_kind,
          asset_metadata = EXCLUDED.asset_metadata,
          protected_error = NULL,
          updated_at = NOW()
@@ -599,6 +600,7 @@ export async function bindMetaMarketingAssets(
         selection.defaultPageId ?? null,
         selection.defaultInstagramActorId ?? null,
         selection.defaultPixelId ?? null,
+        tokenKind,
         JSON.stringify(assetMetadata),
       ],
     )

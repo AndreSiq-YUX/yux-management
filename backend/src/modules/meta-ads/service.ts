@@ -215,10 +215,10 @@ export async function syncMetaAccountInsights(
     await pool.query(
       `UPDATE public.campaigns
        SET spent = $2, impressions = $3, clicks = $4, leads = $5,
-           cpl = CASE WHEN $5 > 0 THEN ROUND(($2::numeric / $5::numeric), 2) ELSE 0 END,
+           cpl = $6,
            updated_at = NOW()
        WHERE id = $1`,
-      [campaignId, row.spend, row.impressions, row.clicks, row.leads],
+      [campaignId, row.spend, row.impressions, row.clicks, row.leads, row.leads > 0 ? Number((row.spend / row.leads).toFixed(2)) : 0],
     )
     campaignSnapshotsWritten += 1
   }
